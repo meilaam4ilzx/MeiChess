@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>MeiChess — Polyglot Book Manager</title>
+  <style>
+    :root {
+      --bg: #191816;
+      --surface: #22201d;
+      --surface-raised: #2d2a26;
+      --border: #33302b;
+      --border-strong: #46423c;
+      --text: #edeae4;
+      --text-secondary: #a8a399;
+      --text-muted: #726d65;
+      --green: #6c9e38;
+      --gold: #d4a24c;
+      --red: #c94a38;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+      font-size: 13px;
+      line-height: 1.45;
+      padding: 32px 20px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .container {
+      max-width: 680px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--green);
+    }
+
+    h1 {
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .sub {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 16px;
+    }
+
+    .card-title {
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+
+    .card-desc {
+      font-size: 12px;
+      color: var(--text-secondary);
+      margin-bottom: 12px;
+    }
+
+    .dropzone {
+      border: 1px dashed var(--border-strong);
+      border-radius: 5px;
+      padding: 22px 16px;
+      text-align: center;
+      background: #1d1b18;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+
+    .dropzone:hover, .dropzone.dragover {
+      border-color: var(--green);
+      background: #23211d;
+    }
+
+    .drop-main {
+      font-weight: 500;
+      color: var(--text);
+      margin-bottom: 4px;
+    }
+
+    .drop-sub {
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
+    .status-msg {
+      margin-top: 10px;
+      font-size: 12px;
+      min-height: 18px;
+      color: var(--text-secondary);
+    }
+
+    .status-msg.ok { color: #84be48; }
+    .status-msg.err { color: #e26c5c; }
+
+    .row-between {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .seg-group {
+      display: inline-grid;
+      grid-template-columns: 1fr 1fr;
+      background: #191816;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 2px;
+      gap: 2px;
+    }
+
+    .seg-btn {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text-muted);
+      padding: 5px 12px;
+      border-radius: 3px;
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    .seg-btn.active {
+      background: var(--surface-raised);
+      border-color: var(--border-strong);
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .book-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .book-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 12px;
+      background: #1b1917;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+    }
+
+    .book-item.active {
+      border-color: var(--green);
+    }
+
+    .book-name {
+      font-weight: 600;
+      color: var(--text);
+      word-break: break-all;
+    }
+
+    .book-meta {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      font-family: ui-monospace, SFMono-Regular, monospace;
+    }
+
+    .btn-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .btn {
+      background: var(--surface-raised);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      border-radius: 4px;
+      padding: 5px 10px;
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    .btn:hover { background: #36332e; }
+    .btn.primary {
+      background: var(--green);
+      border-color: var(--green);
+      color: #ffffff;
+    }
+    .btn.danger {
+      color: #e26c5c;
+    }
+
+    .empty-books {
+      font-size: 12px;
+      color: var(--text-muted);
+      padding: 8px 0;
+    }
+
+    .fen-row {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    input.fen-input {
+      flex: 1;
+      background: #191816;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 7px 10px;
+      font-family: ui-monospace, SFMono-Regular, monospace;
+      font-size: 11.5px;
+      outline: none;
+    }
+
+    input.fen-input:focus { border-color: var(--green); }
+
+    .preset-row {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+
+    .test-out {
+      background: #191816;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 9px 11px;
+      font-family: ui-monospace, SFMono-Regular, monospace;
+      font-size: 11.5px;
+      color: var(--text-secondary);
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div class="brand">
+        <span class="dot"></span>
+        <h1>MeiChess — Polyglot (.bin) Book Manager</h1>
+      </div>
+      <span class="sub">by meilaa_ck</span>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Import Polyglot Opening Book (.bin)</div>
+      <div class="card-desc">
+        Load any standard Polyglot <code>.bin</code> opening or gambit book directly in your browser. Files stay 100% local in IndexedDB. When Auto Opening is active, loaded <code>.bin</code> books take top priority before built-in theory and Stockfish takes over when book lines end.
+      </div>
+      <div class="dropzone" id="dropzone">
+        <div class="drop-main">Click to choose a <code>.bin</code> file or drop it here</div>
+        <div class="drop-sub">Standard 16-byte sorted Polyglot format (up to hundreds of MB via unlimitedStorage)</div>
+        <input type="file" id="fileInput" accept=".bin" style="display:none" />
+      </div>
+      <div class="status-msg" id="statusMsg"></div>
+    </div>
+
+    <div class="card">
+      <div class="row-between">
+        <div>
+          <div class="card-title">Installed Books</div>
+          <div class="card-desc" style="margin-bottom:0">Select which book MeiChess checks on live positions.</div>
+        </div>
+        <div class="seg-group" id="modeGroup">
+          <button class="seg-btn active" data-val="best">Top Weight</button>
+          <button class="seg-btn" data-val="weighted">Weighted Pick</button>
+        </div>
+      </div>
+      <div class="book-list" id="bookList">
+        <div class="empty-books">Loading...</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Verify Active Book Lookup</div>
+      <div class="card-desc">Check the exact Polyglot Zobrist hash and matching moves for any FEN.</div>
+      <div class="fen-row">
+        <input class="fen-input" id="fenInput" value="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1" />
+        <button class="btn" id="lookupBtn">Lookup</button>
+      </div>
+      <div class="preset-row">
+        <button class="btn preset-btn" data-fen="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1">Startpos</button>
+        <button class="btn preset-btn" data-fen="rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2">1.e4 e5</button>
+        <button class="btn preset-btn" data-fen="rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 0 2">1.d4 d5</button>
+        <button class="btn preset-btn" data-fen="rnbqkb1r/pppp1ppp/5n2/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3">Petrov (Stafford)</button>
+      </div>
+      <div class="test-out" id="testOut">Waiting...</div>
+    </div>
+  </div>
+
+  <script src="polyglot.js"></script>
+  <script src="book-storage.js"></script>
+  <script src="books.js"></script>
+</body>
+</html>

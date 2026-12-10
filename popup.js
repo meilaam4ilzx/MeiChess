@@ -11,12 +11,22 @@ const defaults = {
   blackOpening: 'auto',
 };
 
+const defaultBookConfig = {
+  activeBookId: null,
+  polyglotMode: 'best',
+  cloudBook: 'off',
+};
+
 let state = { ...defaults };
+let bookConfig = { ...defaultBookConfig };
 
 const enabledEl = document.getElementById('enabled');
 const showHudEl = document.getElementById('showHud');
 const whiteOpeningEl = document.getElementById('whiteOpening');
 const blackOpeningEl = document.getElementById('blackOpening');
+const cloudBookEl = document.getElementById('cloudBook');
+const manageBooksBtn = document.getElementById('manageBooksBtn');
+const binStatusEl = document.getElementById('binStatus');
 
 function populateOpenings() {
   const metas = window.SF_OPENINGS_META || [];
@@ -40,30 +50,65 @@ function setActiveGroup(groupId, value) {
   });
 }
 
-function save() {
-  chrome.storage.local.set({ sfSettings: state });
-
-  // Also notify the active tab directly so changes apply without waiting for storage events.
+function pushSettingsToActiveTab() {
   try {
     chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
       if (chrome.runtime.lastError || !tabs?.length) return;
-      chrome.tabs.sendMessage(tabs[0].id, { type: 'SETTINGS_SYNC', sfSettings: state }).catch(() => {});
+      chrome.tabs.sendMessage(tabs[0].id, {
+        type: 'SETTINGS_SYNC',
+        sfSettings: state,
+        sfBookConfig: bookConfig,
+      }).catch(() => {});
     });
   } catch {}
 }
 
+function save() {
+  chrome.storage.local.set({ sfSettings: state });
+  pushSettingsToActiveTab();
+}
+
+function saveBookConfig() {
+  chrome.storage.local.set({ sfBookConfig: bookConfig });
+  pushSettingsToActiveTab();
+}
+
+async function refreshBinStatus() {
+  if (!globalThis.SF_BOOK_STORE) return;
+  try {
+    const books = await globalThis.SF_BOOK_STORE.listBooks();
+    const active = books.find((b) => b.id === bookConfig.activeBookId);
+    if (active) {
+      binStatusEl.textContent = active.name;
+      binStatusEl.title = `${active.name} (${active.entriesCount.toLocaleString()} entries)`;
+      binStatusEl.classList.add('has-book');
+    } else {
+      binStatusEl.textContent = books.length ? `${books.length} saved` : 'None';
+      binStatusEl.title = books.length ? 'No active .bin selected' : 'Click to upload a Polyglot .bin book';
+      binStatusEl.classList.remove('has-book');
+    }
+  } catch {
+    binStatusEl.textContent = 'None';
+  }
+}
+
 populateOpenings();
 
-chrome.storage.local.get(['sfSettings'], (res) => {
+chrome.storage.local.get(['sfSettings', 'sfBookConfig'], (res) => {
   state = { ...defaults, ...(res.sfSettings || {}) };
+  bookConfig = { ...defaultBookConfig, ...(res.sfBookConfig || {}) };
+
   enabledEl.checked = state.enabled;
   showHudEl.checked = state.showHud;
   whiteOpeningEl.value = state.whiteOpening || 'auto';
   blackOpeningEl.value = state.blackOpening || 'auto';
+  cloudBookEl.value = bookConfig.cloudBook || 'off';
+
   setActiveGroup('sideGroup', state.side);
   setActiveGroup('styleGroup', state.style);
   setActiveGroup('multiPvGroup', state.multiPv);
   setActiveGroup('depthGroup', state.depth);
+  refreshBinStatus();
 });
 
 enabledEl.addEventListener('change', () => {
@@ -84,6 +129,16 @@ whiteOpeningEl.addEventListener('change', () => {
 blackOpeningEl.addEventListener('change', () => {
   state.blackOpening = blackOpeningEl.value;
   save();
+});
+
+cloudBookEl.addEventListener('change', () => {
+  bookConfig.cloudBook = cloudBookEl.value;
+  saveBookConfig();
+});
+
+manageBooksBtn.addEventListener('click', () => {
+  const url = chrome.runtime.getURL('books.html');
+  chrome.tabs.create({ url });
 });
 
 function bindGroup(groupId, key, isNumber = false) {

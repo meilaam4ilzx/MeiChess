@@ -18,8 +18,34 @@
   };
 
   const AUTO_PRIORITY = {
-    w: ['fried_liver', 'alien_gambit', 'london', 'queens_gambit', 'vienna_gambit'],
-    b: ['caro_kann', 'kings_indian', 'sicilian_najdorf', 'french_defense', 'stafford_gambit'],
+    w: [
+      'fried_liver',
+      'alien_gambit',
+      'vienna_gambit',
+      'kings_gambit',
+      'danish_gambit',
+      'halloween_gambit',
+      'blackmar_diemer',
+      'jerome_gambit',
+      'london',
+      'queens_gambit',
+    ],
+    b: [
+      'caro_kann',
+      'kings_indian',
+      'sicilian_najdorf',
+      'french_defense',
+      'stafford_gambit',
+      'englund_gambit',
+      'rousseau_gambit',
+      'albin_countergambit',
+    ],
+  };
+
+  let bookConfig = {
+    activeBookId: null,
+    polyglotMode: 'best',
+    cloudBook: 'off',
   };
 
   let lastBoardKey = '';
@@ -30,6 +56,8 @@
   let lastAnalyzeSentAt = 0;
   let currentLines = [];
   let currentBookMove = null;
+  let polyglotBookResult = null;
+  let cloudBookResult = null;
   let lastAutoOpeningId = null;
   let lastDetectedOpeningName = '';
   let wasInBookThisGame = false;
@@ -74,14 +102,39 @@
     tick();
   }
 
-  chrome.storage.local.get(['sfSettings'], (res) => {
+  function applyBookConfigUpdate(rawBook) {
+    if (!rawBook) return;
+    const prev = bookConfig;
+    bookConfig = { ...bookConfig, ...rawBook };
+    if (
+      prev.activeBookId !== bookConfig.activeBookId ||
+      prev.polyglotMode !== bookConfig.polyglotMode ||
+      prev.cloudBook !== bookConfig.cloudBook
+    ) {
+      polyglotBookResult = null;
+      cloudBookResult = null;
+      lastSentFen = '';
+      lastArrowRenderKey = '';
+      lastHudRenderKey = '';
+      tick();
+    }
+  }
+
+  chrome.storage.local.get(['sfSettings', 'sfBookConfig'], (res) => {
+    if (res.sfBookConfig) {
+      bookConfig = { ...bookConfig, ...res.sfBookConfig };
+    }
     if (res.sfSettings) {
       applySettingsUpdate(res.sfSettings);
     }
   });
 
   chrome.storage.onChanged.addListener((changes, areaName) => {
-    if ((!areaName || areaName === 'local') && changes.sfSettings?.newValue) {
+    if (areaName && areaName !== 'local') return;
+    if (changes.sfBookConfig?.newValue) {
+      applyBookConfigUpdate(changes.sfBookConfig.newValue);
+    }
+    if (changes.sfSettings?.newValue) {
       applySettingsUpdate(changes.sfSettings.newValue);
     }
   });
@@ -445,9 +498,67 @@
     return null;
   }
 
-  function evaluateBookSafety(bookMove, engineLines) {
+  function toRemoteBookEntry(remote) {
+    if (!remote?.moves?.length) return null;
+    const top = remote.moves[0];
+    return {
+      source: remote.source, // 'polyglot' | 'cloud'
+      uci: top.uci,
+      san: top.san || '',
+      pct: top.pct || 0,
+      weight: top.weight || top.games || 0,
+      bookName: remote.bookName || 'Book',
+      openingName: remote.openingName || remote.bookName || 'Book',
+      lineName: remote.source === 'polyglot' ? remote.bookName : (remote.openingName || remote.bookName),
+      isGambit: remote.source === 'polyglot',
+      extraMoves: remote.moves,
+    };
+  }
+
+  function resolveCurrentBook(activeOpeningId, placement, turn, playerSide) {
+    if (!activeOpeningId || activeOpeningId === 'none') return null;
+
+    const builtin = lookupOpening(activeOpeningId, placement, turn, playerSide);
+    const polyglotEntry = toRemoteBookEntry(polyglotBookResult);
+    const cloudEntry = toRemoteBookEntry(cloudBookResult);
+
+    if (activeOpeningId === 'auto') {
+      if (polyglotEntry) {
+        wasInBookThisGame = true;
+        lastDetectedOpeningName = polyglotEntry.openingName;
+        return polyglotEntry;
+      }
+      if (builtin) {
+        return { ...builtin, source: 'builtin' };
+      }
+      if (cloudEntry) {
+        wasInBookThisGame = true;
+        lastDetectedOpeningName = cloudEntry.openingName;
+        return cloudEntry;
+      }
+      return null;
+    }
+
+    if (builtin) {
+      return { ...builtin, source: 'builtin' };
+    }
+    if (polyglotEntry) {
+      wasInBookThisGame = true;
+      return polyglotEntry;
+    }
+    if (cloudEntry) {
+      wasInBookThisGame = true;
+      return cloudEntry;
+    }
+    return null;
+  }
+
+  function evaluateBookSafety(bookMove, engineLines, activeOpeningId) {
     if (!bookMove) return 'none';
     if (!engineLines || !engineLines.length) return 'active';
+
+    const isExplicitOrPolyglot = bookMove.source === 'polyglot' ||
+      (activeOpeningId && activeOpeningId !== 'auto' && bookMove.isGambit);
 
     const top = engineLines[0];
     if (top.scoreType === 'mate' && top.scoreVal < 0) return 'trouble';
@@ -458,10 +569,10 @@
       if (match.scoreType === 'mate' && match.scoreVal < 0) return 'trouble';
       if (top.scoreType === 'cp' && match.scoreType === 'cp') {
         const drop = top.scoreVal - match.scoreVal;
-        const threshold = bookMove.isGambit ? 260 : 120;
+        const threshold = isExplicitOrPolyglot ? 550 : (bookMove.isGambit ? 300 : 130);
         if (drop > threshold) return 'trouble';
       }
-    } else if (engineLines.length >= 3) {
+    } else if (engineLines.length >= 3 && !isExplicitOrPolyglot) {
       const lowestTop = engineLines[engineLines.length - 1];
       if (!bookMove.isGambit && top.scoreType === 'cp' && lowestTop.scoreType === 'cp') {
         if (top.scoreVal - lowestTop.scoreVal > 160) return 'trouble';
@@ -862,7 +973,9 @@
       lastDetectedOpeningName,
       wasInBookThisGame,
       bookStatus,
+      currentBookMove?.source || '',
       currentBookMove?.uci || '',
+      currentBookMove?.openingName || '',
       engineStateText,
       currentLines.map((l) => `${l.rank}:${l.uci}:${l.scoreType}:${l.scoreVal}:${l.depth}`).join('|'),
     ].join('~');
@@ -876,10 +989,18 @@
     if (activeOpeningId && activeOpeningId !== 'none') {
       if (bookStatus === 'active' && currentBookMove) {
         banner.classList.add('active');
-        banner.title = `${currentBookMove.openingName} — ${currentBookMove.lineName}`;
-        banner.textContent = activeOpeningId === 'auto'
-          ? `Auto · ${currentBookMove.openingName}`
-          : currentBookMove.lineName;
+        if (currentBookMove.source === 'polyglot') {
+          banner.title = `Polyglot .bin: ${currentBookMove.bookName}`;
+          banner.textContent = `Polyglot · ${currentBookMove.bookName}`;
+        } else if (currentBookMove.source === 'cloud') {
+          banner.title = `${currentBookMove.bookName}: ${currentBookMove.openingName}`;
+          banner.textContent = `${currentBookMove.bookName} · ${currentBookMove.openingName}`;
+        } else {
+          banner.title = `${currentBookMove.openingName} — ${currentBookMove.lineName}`;
+          banner.textContent = activeOpeningId === 'auto'
+            ? `Auto · ${currentBookMove.openingName}`
+            : currentBookMove.lineName;
+        }
       } else if (bookStatus === 'trouble') {
         banner.classList.add('trouble');
         const name = currentBookMove?.openingName || 'Opening';
@@ -927,13 +1048,21 @@
     if (bookStatus === 'active' && currentBookMove) {
       const from = currentBookMove.uci.slice(0, 2);
       const to = currentBookMove.uci.slice(2, 4);
+      const label = currentBookMove.san
+        ? `${currentBookMove.san} (${from}–${to})`
+        : `${from}–${to}`;
+      const rightTag = currentBookMove.source === 'polyglot'
+        ? (currentBookMove.pct ? `${currentBookMove.pct}% .bin` : '.bin')
+        : currentBookMove.source === 'cloud'
+          ? (currentBookMove.pct ? `${currentBookMove.pct}% DB` : 'Cloud')
+          : 'Book';
       rows.push(`
         <div class="move-row r-book">
           <div class="move-left">
             <span class="rank-dot"></span>
-            <span class="move-uci">${currentBookMove.san} (${from}–${to})</span>
+            <span class="move-uci">${label}</span>
           </div>
-          <span class="move-eval">Book</span>
+          <span class="move-eval">${rightTag}</span>
         </div>
       `);
     }
@@ -1182,6 +1311,8 @@
       engineStateText = 'Opponent turn';
       currentLines = [];
       currentBookMove = null;
+      polyglotBookResult = null;
+      cloudBookResult = null;
       bookStatus = 'none';
       renderArrows([], orientation);
       if (lastSentFen) {
@@ -1195,17 +1326,19 @@
     const fen = `${placement} ${turn} ${castling} ${lastEpSquare} 0 1`;
 
     const activeOpeningId = playerSide === 'w' ? settings.whiteOpening : settings.blackOpening;
-    currentBookMove = lookupOpening(activeOpeningId, placement, turn, playerSide);
+    const fenChanged = !lastSentFen || lastSentFen.split(' ')[0] !== placement;
 
     if (fen !== lastSentFen) {
-      const fenChanged = !lastSentFen || lastSentFen.split(' ')[0] !== placement;
       lastSentFen = fen;
       lastAnalyzeSentAt = Date.now();
       if (fenChanged) {
         currentLines = [];
+        polyglotBookResult = null;
+        cloudBookResult = null;
       }
+      currentBookMove = resolveCurrentBook(activeOpeningId, placement, turn, playerSide);
       bookStatus = currentBookMove
-        ? evaluateBookSafety(currentBookMove, currentLines)
+        ? evaluateBookSafety(currentBookMove, currentLines, activeOpeningId)
         : activeOpeningId !== 'none'
           ? 'ended'
           : 'none';
@@ -1217,8 +1350,12 @@
         multiPv: settings.multiPv,
         depth: settings.depth,
         style: settings.style,
+        cloudBook: bookConfig.cloudBook,
+        polyglotMode: bookConfig.polyglotMode,
+        activeBookId: bookConfig.activeBookId,
       }).catch(() => {});
     } else {
+      currentBookMove = resolveCurrentBook(activeOpeningId, placement, turn, playerSide);
       if (!currentLines.length && Date.now() - lastAnalyzeSentAt > 3500) {
         lastAnalyzeSentAt = Date.now();
         engineStateText = 'Retrying...';
@@ -1228,10 +1365,13 @@
           multiPv: settings.multiPv,
           depth: settings.depth,
           style: settings.style,
+          cloudBook: bookConfig.cloudBook,
+          polyglotMode: bookConfig.polyglotMode,
+          activeBookId: bookConfig.activeBookId,
         }).catch(() => {});
       }
       bookStatus = currentBookMove
-        ? evaluateBookSafety(currentBookMove, currentLines)
+        ? evaluateBookSafety(currentBookMove, currentLines, activeOpeningId)
         : activeOpeningId !== 'none'
           ? 'ended'
           : 'none';
@@ -1240,8 +1380,20 @@
   }
 
   chrome.runtime.onMessage.addListener((msg) => {
-    if (msg.type === 'SETTINGS_SYNC' && msg.sfSettings) {
-      applySettingsUpdate(msg.sfSettings);
+    if (msg.type === 'SETTINGS_SYNC') {
+      if (msg.sfBookConfig) applyBookConfigUpdate(msg.sfBookConfig);
+      if (msg.sfSettings) applySettingsUpdate(msg.sfSettings);
+      return;
+    }
+    if (msg.type === 'BOOKS_UPDATED') {
+      chrome.storage.local.get(['sfBookConfig'], (res) => {
+        if (res?.sfBookConfig) applyBookConfigUpdate(res.sfBookConfig);
+        else {
+          polyglotBookResult = null;
+          lastSentFen = '';
+          tick();
+        }
+      });
       return;
     }
     if (msg.type === 'ENGINE_STATUS') {
@@ -1252,11 +1404,29 @@
       if (boardRef) ensureOverlay(boardRef);
       return;
     }
+    if (msg.type === 'BOOK_RESULT' && msg.fen === lastSentFen) {
+      if (msg.source === 'polyglot') {
+        polyglotBookResult = msg;
+      } else if (msg.source === 'cloud') {
+        cloudBookResult = msg;
+      }
+      if (boardRef && lastBoardKey) {
+        const activeOpeningId = currentPlayerSide === 'w' ? settings.whiteOpening : settings.blackOpening;
+        currentBookMove = resolveCurrentBook(activeOpeningId, lastBoardKey, lastTurn, currentPlayerSide);
+        bookStatus = currentBookMove
+          ? evaluateBookSafety(currentBookMove, currentLines, activeOpeningId)
+          : activeOpeningId !== 'none'
+            ? 'ended'
+            : 'none';
+        renderArrows(currentLines, getOrientation(boardRef));
+      }
+      return;
+    }
     if (msg.type === 'COACH_UPDATE' && msg.fen === lastSentFen) {
       currentLines = msg.lines || [];
       const activeOpeningId = currentPlayerSide === 'w' ? settings.whiteOpening : settings.blackOpening;
       bookStatus = currentBookMove
-        ? evaluateBookSafety(currentBookMove, currentLines)
+        ? evaluateBookSafety(currentBookMove, currentLines, activeOpeningId)
         : activeOpeningId !== 'none'
           ? 'ended'
           : 'none';

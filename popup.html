@@ -233,6 +233,41 @@
       background-repeat: no-repeat;
     }
 
+    .book-btn {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 6px 9px;
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: border-color 0.14s, background 0.14s;
+    }
+
+    .book-btn:hover {
+      border-color: var(--border-strong);
+      background: var(--surface-raised);
+    }
+
+    .book-badge {
+      font-size: 10.5px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 72px;
+    }
+
+    .book-badge.has-book {
+      color: #d4a24c;
+    }
+
     .footer {
       padding: 9px 14px 10px;
       background: var(--surface);
@@ -340,6 +375,27 @@
         </select>
       </div>
     </div>
+
+    <div class="grid-2">
+      <div>
+        <span class="field-label">Cloud Book</span>
+        <div class="select-wrap">
+          <select id="cloudBook">
+            <option value="off">Off (Local only)</option>
+            <option value="masters">Lichess Masters</option>
+            <option value="lichess">Lichess 2000+</option>
+          </select>
+        </div>
+      </div>
+
+      <div>
+        <span class="field-label">Polyglot (.bin)</span>
+        <button class="book-btn" id="manageBooksBtn" type="button">
+          <span>Manage .bin</span>
+          <span class="book-badge" id="binStatus">None</span>
+        </button>
+      </div>
+    </div>
   </div>
 
   <div class="footer">
@@ -351,6 +407,7 @@
   </div>
 
   <script src="openings.js"></script>
+  <script src="book-storage.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

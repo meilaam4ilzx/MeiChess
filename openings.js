@@ -1,11 +1,5 @@
-// Verified opening repertoire (499 positions) — MeiChess by meilaa_ck
+// Verified opening & gambit repertoire (725 positions across 18 openings) — MeiChess by meilaa_ck
 window.SF_OPENINGS_META = [
-  {
-    "id": "alien_gambit",
-    "name": "Alien Gambit (White vs Caro-Kann)",
-    "side": "w",
-    "isGambit": true
-  },
   {
     "id": "fried_liver",
     "name": "Italian / Fried Liver & Evans (White)",
@@ -13,8 +7,44 @@ window.SF_OPENINGS_META = [
     "isGambit": true
   },
   {
+    "id": "alien_gambit",
+    "name": "Alien Gambit (White vs Caro-Kann)",
+    "side": "w",
+    "isGambit": true
+  },
+  {
     "id": "vienna_gambit",
     "name": "Vienna Gambit (White)",
+    "side": "w",
+    "isGambit": true
+  },
+  {
+    "id": "kings_gambit",
+    "name": "King's Gambit (White)",
+    "side": "w",
+    "isGambit": true
+  },
+  {
+    "id": "danish_gambit",
+    "name": "Danish Gambit (White)",
+    "side": "w",
+    "isGambit": true
+  },
+  {
+    "id": "halloween_gambit",
+    "name": "Halloween Gambit (White)",
+    "side": "w",
+    "isGambit": true
+  },
+  {
+    "id": "blackmar_diemer",
+    "name": "Blackmar-Diemer Gambit (White)",
+    "side": "w",
+    "isGambit": true
+  },
+  {
+    "id": "jerome_gambit",
+    "name": "Jerome Gambit (White)",
     "side": "w",
     "isGambit": true
   },
@@ -31,6 +61,30 @@ window.SF_OPENINGS_META = [
     "isGambit": false
   },
   {
+    "id": "stafford_gambit",
+    "name": "Stafford Gambit (Black vs e4 e5)",
+    "side": "b",
+    "isGambit": true
+  },
+  {
+    "id": "englund_gambit",
+    "name": "Englund Gambit (Black vs d4)",
+    "side": "b",
+    "isGambit": true
+  },
+  {
+    "id": "rousseau_gambit",
+    "name": "Rousseau Gambit (Black vs e4 e5)",
+    "side": "b",
+    "isGambit": true
+  },
+  {
+    "id": "albin_countergambit",
+    "name": "Albin Countergambit (Black vs Queen's Gambit)",
+    "side": "b",
+    "isGambit": true
+  },
+  {
     "id": "caro_kann",
     "name": "Caro-Kann Defense (Black vs e4)",
     "side": "b",
@@ -41,12 +95,6 @@ window.SF_OPENINGS_META = [
     "name": "Sicilian Najdorf (Black vs e4)",
     "side": "b",
     "isGambit": false
-  },
-  {
-    "id": "stafford_gambit",
-    "name": "Stafford Gambit (Black vs e4 e5)",
-    "side": "b",
-    "isGambit": true
   },
   {
     "id": "french_defense",
@@ -3074,6 +3122,1378 @@ window.SF_OPENING_BOOK = {
       "san": "d6",
       "lineName": "vs Réti (1. Nf3)",
       "isGambit": false
+    }
+  },
+  "kings_gambit": {
+    "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w": {
+      "uci": "e2e4",
+      "san": "e4",
+      "lineName": "Kieseritzky Attack (3. Nf3 g5)",
+      "isGambit": true
+    },
+    "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w": {
+      "uci": "f2f4",
+      "san": "f4",
+      "lineName": "Kieseritzky Attack (3. Nf3 g5)",
+      "isGambit": true
+    },
+    "rnbqkbnr/pppp1ppp/8/8/4Pp2/8/PPPP2PP/RNBQKBNR w": {
+      "uci": "g1f3",
+      "san": "Nf3",
+      "lineName": "Kieseritzky Attack (3. Nf3 g5)",
+      "isGambit": true
+    },
+    "rnbqkbnr/pppp1p1p/8/6p1/4Pp2/5N2/PPPP2PP/RNBQKB1R w": {
+      "uci": "h2h4",
+      "san": "h4",
+      "lineName": "Kieseritzky Attack (3. Nf3 g5)",
+      "isGambit": true
+    },
+    "rnbqkbnr/pppp1p1p/8/8/4PppP/5N2/PPPP2P1/RNBQKB1R w": {
+      "uci": "f3e5",
+      "san": "Ne5",
+      "lineName": "Kieseritzky Attack (3. Nf3 g5)",
+      "isGambit": true
+    },
+    "rnbqkb1r/pppp1p1p/5n2/4N3/4PppP/8/PPPP2P1/RNBQKB1R w": {
+      "uci": "d2d4",
+      "san": "d4",
+      "lineName": "Kieseritzky Attack (3. Nf3 g5)",
+      "isGambit": true
+    },
+    "rnbqkb1r/ppp2p1p/3p1n2/4N3/3PPppP/8/PPP3P1/RNBQKB1R w": {
+      "uci": "e5d3",
+      "san": "Nd3",
+      "lineName": "Kieseritzky Attack (3. Nf3 g5)",
+      "isGambit": true
+    },
+    "rnbqkb1r/ppp2p1p/3p4/8/3PnppP/3N4/PPP3P1/RNBQKB1R w": {
+      "uci": "c1f4",
+      "san": "Bxf4",
+      "lineName": "Kieseritzky Attack (3. Nf3 g5)",
+      "isGambit": true
+    },
+    "rnbqkbnr/pppp1p1p/8/8/2B1Ppp1/5N2/PPPP2PP/RNBQK2R w": {
+      "uci": "e1g1",
+      "san": "O-O",
+      "lineName": "Muzio Gambit (5. O-O!)",
+      "isGambit": true
+    },
+    "rnbqkbnr/pppp1p1p/8/8/2B1Pp2/5p2/PPPP2PP/RNBQ1RK1 w": {
+      "uci": "d1f3",
+      "san": "Qxf3",
+      "lineName": "Muzio Gambit (5. O-O!)",
+      "isGambit": true
+    },
+    "rnb1kbnr/pppp1p1p/5q2/8/2B1Pp2/5Q2/PPPP2PP/RNB2RK1 w": {
+      "uci": "e4e5",
+      "san": "e5",
+      "lineName": "Muzio Gambit (5. O-O!)",
+      "isGambit": true
+    },
+    "rnb1kbnr/pppp1p1p/8/4q3/2B2p2/5Q2/PPPP2PP/RNB2RK1 w": {
+      "uci": "d2d3",
+      "san": "d3",
+      "lineName": "Muzio Gambit (5. O-O!)",
+      "isGambit": true
+    },
+    "rnbqkbnr/ppp2ppp/3p4/8/4Pp2/5N2/PPPP2PP/RNBQKB1R w": {
+      "uci": "f1c4",
+      "san": "Bc4",
+      "lineName": "Fischer Defense (3...d6)",
+      "isGambit": true
+    },
+    "rnbqkbnr/ppp2pp1/3p3p/8/2B1Pp2/5N2/PPPP2PP/RNBQK2R w": {
+      "uci": "d2d4",
+      "san": "d4",
+      "lineName": "Fischer Defense (3...d6)",
+      "isGambit": true
+    },
+    "rnbqkbnr/ppp2p2/3p3p/6p1/2BPPp2/5N2/PPP3PP/RNBQK2R w": {
+      "uci": "e1g1",
+      "san": "O-O",
+      "lineName": "Fischer Defense (3...d6)",
+      "isGambit": true
+    },
+    "rnbqk1nr/ppp2pb1/3p3p/6p1/2BPPp2/5N2/PPP3PP/RNBQ1RK1 w": {
+      "uci": "c2c3",
+      "san": "c3",
+      "lineName": "Fischer Defense (3...d6)",
+      "isGambit": true
+    },
+    "rnbqkbnr/ppp2ppp/8/3p4/4Pp2/5N2/PPPP2PP/RNBQKB1R w": {
+      "uci": "e4d5",
+      "san": "exd5",
+      "lineName": "Modern Defense (3...d5)",
+      "isGambit": true
+    },
+    "rnbqkb1r/ppp2ppp/5n2/3P4/5p2/5N2/PPPP2PP/RNBQKB1R w": {
+      "uci": "f1c4",
+      "san": "Bc4",
+      "lineName": "Modern Defense (3...d5)",
+      "isGambit": true
+    },
+    "rnbqkb1r/ppp2ppp/8/3n4/2B2p2/5N2/PPPP2PP/RNBQK2R w": {
+      "uci": "e1g1",
+      "san": "O-O",
+      "lineName": "Modern Defense (3...d5)",
+      "isGambit": true
+    },
+    "rnbqk2r/ppp1bppp/8/3n4/2B2p2/5N2/PPPP2PP/RNBQ1RK1 w": {
+      "uci": "d2d4",
+      "san": "d4",
+      "lineName": "Modern Defense (3...d5)",
+      "isGambit": true
+    },
+    "rnbqkbnr/pppp1pp1/7p/8/4Pp2/5N2/PPPP2PP/RNBQKB1R w": {
+      "uci": "d2d4",
+      "san": "d4",
+      "lineName": "Becker Defense (3...h6)",
+      "isGambit": true
+    },
+    "rnbqkbnr/pppp1p2/7p/6p1/3PPp2/5N2/PPP3PP/RNBQKB1R w": {
+      "uci": "b1c3",
+      "san": "Nc3",
+      "lineName": "Becker Defense (3...h6)",
+      "isGambit": true
+    },
+    "rnbqk1nr/pppp1pb1/7p/6p1/3PPp2/2N2N2/PPP3PP/R1BQKB1R w": {
+      "uci": "f1c4",
+      "san": "Bc4",
+      "lineName": "Becker Defense (3...h6)",
+      "isGambit": true
+    },
+    "rnbqkb1r/pppp1ppp/5n2/8/4Pp2/5N2/PPPP2PP/RNBQKB1R w": {
+      "uci": "e4e5",
+      "san": "e5",
+      "lineName": "Schallopp Defense (3...Nf6)",
+      "isGambit": true
+    },
+    "rnbqkb1r/pppp1ppp/8/4P2n/5p2/5N2/PPPP2PP/RNBQKB1R w": {
+      "uci": "f1e2",
+      "san": "Be2",
+      "lineName": "Schallopp Defense (3...Nf6)",
+      "isGambit": true
+    },
+    "rnbqkb1r/ppp2ppp/3p4/4P2n/5p2/5N2/PPPPB1PP/RNBQK2R w": {
+      "uci": "d2d4",
+      "san": "d4",
+      "lineName": "Schallopp Defense (3...Nf6)",
+      "isGambit": true
+    },
+    "rnbqk1nr/pppp1ppp/8/2b1p3/4PP2/8/PPPP2PP/RNBQKBNR w": {
+      "uci": "g1f3",
+      "san": "Nf3",
+      "lineName": "Classical KGD (2...Bc5)",
+      "isGambit": true
+    },
+    "rnbqk1nr/ppp2ppp/3p4/2b1p3/4PP2/5N2/PPPP2PP/RNBQKB1R w": {
+      "uci": "b1c3",
+      "san": "Nc3",
+      "lineName": "Classical KGD (2...Bc5)",
+      "isGambit": true
+    },
+    "rnbqk2r/ppp2ppp/3p1n2/2b1p3/4PP2/2N2N2/PPPP2PP/R1BQKB1R w": {
+      "uci": "f1c4",
+      "san": "Bc4",
+      "lineName": "Classical KGD (2...Bc5)",
+      "isGambit": true
+    },
+    "r1bqk2r/ppp2ppp/2np1n2/2b1p3/2B1PP2/2N2N2/PPPP2PP/R1BQK2R w": {
+      "uci": "d2d3",
+      "san": "d3",
+      "lineName": "Classical KGD (2...Bc5)",
+      "isGambit": true
+    },
+    "rnbqkbnr/ppp2ppp/8/3pp3/4PP2/8/PPPP2PP/RNBQKBNR w": {
+      "uci": "e4d5",
+      "san": "exd5",
+      "lineName": "Falkbeer Countergambit (2...d5)",
+      "isGambit": true
+    },
+    "rnbqkbnr/ppp2ppp/8/3P4/4pP2/8/PPPP2PP/RNBQKBNR w": {
+      "uci": "d2d3",
+      "san": "d3",
+      "lineName": "Falkbeer Countergambit (2...d5)",
+      "isGambit": true
+    },
+    "rnbqkb1r/ppp2ppp/5n2/3P4/4pP2/3P4/PPP3PP/RNBQKBNR w": {
+      "uci": "d3e4",
+      "san": "dxe4",
+      "lineName": "Falkbeer Countergambit (2...d5)",
+      "isGambit": true
+    },
+    "rnbqkb1r/ppp2ppp/8/3P4/4nP2/8/PPP3PP/RNBQKBNR w": {
+      "uci": "g1f3",
+      "san": "Nf3",
+      "lineName": "Falkbeer Countergambit (2...d5)",
+      "isGambit": true
+    },
+    "rnbqkbnr/ppp2ppp/8/3P4/5p2/8/PPPP2PP/RNBQKBNR w": {
+      "uci": "g1f3",
+      "san": "Nf3",
+      "lineName": "Falkbeer (2...d5 3. exd5 exf4)",
+      "isGambit": true
+    },
+    "rnb1kbnr/pppp1ppp/8/4p3/4PP1q/8/PPPP2PP/RNBQKBNR w": {
+      "uci": "g2g3",
+      "san": "g3",
+      "lineName": "KGD Queen Check Trap (2...Qh4+)",
+      "isGambit": true
+    },
+    "rnb1kbnr/ppppqppp/8/4p3/4PP2/6P1/PPPP3P/RNBQKBNR w": {
+      "uci": "f4e5",
+      "san": "fxe5",
+      "lineName": "KGD Queen Check Trap (2...Qh4+)",
+      "isGambit": true
+    },
+    "rnb1kbnr/pppp1ppp/8/4q3/4P3/6P1/PPPP3P/RNBQKBNR w": {
+      "uci": "b1c3",
+      "san": "Nc3",
+      "lineName": "KGD Queen Check Trap (2...Qh4+)",
+      "isGambit": true
+    }
+  },
+  "danish_gambit": {
+    "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w": {
+      "uci": "e2e4",
+      "san": "e4",
+      "lineName": "Double Gambit (5. Bxb2!)",
+      "isGambit": true
+    },
+    "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w": {
+      "uci": "d2d4",
+      "san": "d4",
+      "lineName": "Double Gambit (5. Bxb2!)",
+      "isGambit": true
+    },
+    "rnbqkbnr/pppp1ppp/8/8/3pP3/8/PPP2PPP/RNBQKBNR w": {
+      "uci": "c2c3",
+      "san": "c3",
+      "lineName": "Double Gambit (5. Bxb2!)",
+      "isGambit": true
+    },
+    "rnbqkbnr/pppp1ppp/8/8/4P3/2p5/PP3PPP/RNBQKBNR w": {
+      "uci": "f1c4",
+      "san": "Bc4",
+      "lineName": "Double Gambit (5. Bxb2!)",
+      "isGambit": true
+    },
+    "rnbqkbnr/pppp1ppp/8/8/2B1P3/8/Pp3PPP/RNBQK1NR w": {
+      "uci": "c1b2",
+      "san": "Bxb2",
+      "lineName": "Double Gambit (5. Bxb2!)",
+      "isGambit": true
+    },
+    "rnbqkbnr/ppp2ppp/3p4/8/2B1P3/8/PB3PPP/RN1QK1NR w": {
+      "uci": "g1f3",
+      "san": "Nf3",
+      "lineName": "Double Gambit (5. Bxb2!)",
+      "isGambit": true
+    },
+    "r1bqkbnr/ppp2ppp/2np4/8/2B1P3/5N2/PB3PPP/RN1QK2R w": {
+      "uci": "e1g1",
+      "san": "O-O",
+      "lineName": "Double Gambit (5. Bxb2!)",
+      "isGambit": true
+    },
+    "rnbqk1nr/pppp1ppp/8/8/1bB1P3/8/PB3PPP/RN1QK1NR w": {
+      "uci": "b1c3",
+      "san": "Nc3",
+      "lineName": "Danish vs 5...Bb4+ (6. Nc3)",
+      "isGambit": true
+    },
+    "rnbqk2r/pppp1ppp/5n2/8/1bB1P3/2N5/PB3PPP/R2QK1NR w": {
+      "uci": "g1e2",
+      "san": "Ne2",
+      "lineName": "Danish vs 5...Bb4+ (6. Nc3)",
+      "isGambit": true
+    },
+    "rnbqkbnr/ppp2ppp/8/3p4/2B1P3/8/PB3PPP/RN1QK1NR w": {
+      "uci": "c4d5",
+      "san": "Bxd5",
+      "lineName": "Danish vs 5...d5 Schlechter",
+      "isGambit": true
+    },
+    "rnbqkb1r/ppp2ppp/5n2/3B4/4P3/8/PB3PPP/RN1QK1NR w": {
+      "uci": "d5f7",
+      "san": "Bxf7+",
+      "lineName": "Danish vs 5...d5 Schlechter",
+      "isGambit": true
+    },
+    "rnbq1b1r/ppp2kpp/5n2/8/4P3/8/PB3PPP/RN1QK1NR w": {
+      "uci": "d1d8",
+      "san": "Qxd8",
+      "lineName": "Danish vs 5...d5 Schlechter",
+      "isGambit": true
+    },
+    "rnbqkb1r/pppp1ppp/5n2/8/2B1P3/2p5/PP3PPP/RNBQK1NR w": {
+      "uci": "b1c3",
+      "san": "Nxc3",
+      "lineName": "Half-Accepted (4...Nf6)",
+      "isGambit": true
+    },
+    "rnbqk2r/pppp1ppp/5n2/8/1bB1P3/2N5/PP3PPP/R1BQK1NR w": {
+      "uci": "g1e2",
+      "san": "Ne2",
+      "lineName": "Half-Accepted (4...Nf6)",
+      "isGambit": true
+    },
+    "rnbq1rk1/pppp1ppp/5n2/8/1bB1P3/2N5/PP2NPPP/R1BQK2R w": {
+      "uci": "e1g1",
+      "san": "O-O",
+      "lineName": "Half-Accepted (4...Nf6)",
+      "isGambit": true
+    },
+    "r1bqkbnr/pppp1ppp/2n5/8/2B1P3/2p5/PP3PPP/RNBQK1NR w": {
+      "uci": "b1c3",
+      "san": "Nxc3",
+      "lineName": "Half-Accepted (4...Nc6)",
+      "isGambit": true
+    },
+    "r1bqk1nr/pppp1ppp/2n5/8/1bB1P3/2N5/PP3PPP/R1BQK1NR w": {
+      "uci": "g1f3",
+      "san": "Nf3",
+      "lineName": "Half-Accepted (4...Nc6)",
+      "isGambit": true
+    },
+    "rnbqkbnr/ppp2ppp/8/3p4/3pP3/2P5/PP3PPP/RNBQKBNR w": {
+      "uci": "e4d5",
+      "san": "exd5",
+      "lineName": "Sorensen Declined (3...d5)",
+      "isGambit": true
+    },
+    "rnb1kbnr/ppp2ppp/8/3q4/3p4/2P5/PP3PPP/RNBQKBNR w": {
+      "uci": "c3d4",
+      "san": "cxd4",
+      "lineName": "Sorensen Declined (3...d5)",
+      "isGambit": true
+    },
+    "r1b1kbnr/ppp2ppp/2n5/3q4/3P4/8/PP3PPP/RNBQKBNR w": {
+      "uci": "g1f3",
+      "san": "Nf3",
+      "lineName": "Sorensen Declined (3...d5)",
+      "isGambit": true
+    },
+    "r3kbnr/ppp2ppp/2n5/3q4/3P2b1/5N2/PP3PPP/RNBQKB1R w": {
+      "uci": "f1e2",
+      "san": "Be2",
+      "lineName": "Sorensen Declined (3...d5)",
+      "isGambit": true
+    },
+    "rnb1kbnr/ppppqppp/8/8/3pP3/2P5/PP3PPP/RNBQKBNR w": {
+      "uci": "c3d4",
+      "san": "cxd4",
+      "lineName": "Capablanca Line (3...Qe7)",
+      "isGambit": true
+    },
+    "rnb1kbnr/pppp1ppp/8/8/3Pq3/8/PP3PPP/RNBQKBNR w": {
+      "uci": "f1e2",
+      "san": "Be2",
+      "lineName": "Capablanca Line (3...Qe7)",
+      "isGambit": true
+    },
+    "rnb1k1nr/pppp1ppp/8/8/1b1Pq3/8/PP2BPPP/RNBQK1NR w": {
+      "uci": "b1c3",
+      "san": "Nc3",
+      "lineName": "Capablanca Line (3...Qe7)",
+      "isGambit": true
+    },
+    "rnbqkb1r/pppp1ppp/5n2/8/3pP3/2P5/PP3PPP/RNBQKBNR w": {
+      "uci": "e4e5",
+      "san": "e5",
+      "lineName": "Declined (3...Nf6)",
+      "isGambit": true
+    },
+    "rnbqkb1r/pppp1ppp/8/3nP3/3p4/2P5/PP3PPP/RNBQKBNR w": {
+      "uci": "d1d4",
+      "san": "Qxd4",
+      "lineName": "Declined (3...Nf6)",
+      "isGambit": true
+    },
+    "rnbqkbnr/ppp2ppp/3p4/4p3/3PP3/8/PPP2PPP/RNBQKBNR w": {
+      "uci": "d4e5",
+      "san": "dxe5",
+      "lineName": "Early Philidor Sidestep (2...d6)",
+      "isGambit": true
+    },
+    "rnbqkbnr/ppp2ppp/8/4p3/4P3/8/PPP2PPP/RNBQKBNR w": {
+      "uci": "d1d8",
+      "san": "Qxd8+",
+      "lineName": "Early Philidor Sidestep (2...d6)",
+      "isGambit": true
+    },
+    "rnbk1bnr/ppp2ppp/8/4p3/4P3/8/PPP2PPP/RNB1KBNR w": {
+      "uci": "f1c4",
+      "san": "Bc4",
+      "lineName": "Early Philidor Sidestep (2...d6)",
+      "isGambit": true
+    }
+  },
+  "halloween_gambit": {
+    "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w": {
+      "uci": "e2e4",
+      "san": "e4",
+      "lineName": "Main Sacrifice (4. Nxe5!)",
+      "isGambit": true
+    },
+    "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w": {
+      "uci": "g1f3",
+      "san": "Nf3",
+      "lineName": "Main Sacrifice (4. Nxe5!)",
+      "isGambit": true
+    },
+    "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w": {
+      "uci": "b1c3",
+      "san": "Nc3",
+      "lineName": "Main Sacrifice (4. Nxe5!)",
+      "isGambit": true
+    },
+    "r1bqkb1r/pppp1ppp/2n2n2/4p3/4P3/2N2N2/PPPP1PPP/R1BQKB1R w": {
+      "uci": "f3e5",
+      "san": "Nxe5",
+      "lineName": "Main Sacrifice (4. Nxe5!)",
+      "isGambit": true
+    },
+    "r1bqkb1r/pppp1ppp/5n2/4n3/4P3/2N5/PPPP1PPP/R1BQKB1R w": {
+      "uci": "d2d4",
+      "san": "d4",
+      "lineName": "Main Sacrifice (4. Nxe5!)",
+      "isGambit": true
+    },
+    "r1bqkb1r/pppp1ppp/5nn1/8/3PP3/2N5/PPP2PPP/R1BQKB1R w": {
+      "uci": "e4e5",
+      "san": "e5",
+      "lineName": "Main Sacrifice (4. Nxe5!)",
+      "isGambit": true
+    },
+    "r1bqkbnr/pppp1ppp/6n1/4P3/3P4/2N5/PPP2PPP/R1BQKB1R w": {
+      "uci": "f1c4",
+      "san": "Bc4",
+      "lineName": "Main Sacrifice (4. Nxe5!)",
+      "isGambit": true
+    },
+    "r1bqkbnr/ppp2ppp/6n1/3pP3/2BP4/2N5/PPP2PPP/R1BQK2R w": {
+      "uci": "c4d5",
+      "san": "Bxd5",
+      "lineName": "Main Sacrifice (4. Nxe5!)",
+      "isGambit": true
+    },
+    "r1bqkbnr/pp3ppp/2p3n1/3BP3/3P4/2N5/PPP2PPP/R1BQK2R w": {
+      "uci": "d5b3",
+      "san": "Bb3",
+      "lineName": "Main Sacrifice (4. Nxe5!)",
+      "isGambit": true
+    },
+    "r1bqkb1r/pppp1ppp/2n2n2/8/3PP3/2N5/PPP2PPP/R1BQKB1R w": {
+      "uci": "d4d5",
+      "san": "d5",
+      "lineName": "Old Line (5...Nc6 6. d5!)",
+      "isGambit": true
+    },
+    "r1bqkb1r/pppp1ppp/5n2/3Pn3/4P3/2N5/PPP2PPP/R1BQKB1R w": {
+      "uci": "f2f4",
+      "san": "f4",
+      "lineName": "Old Line (5...Nc6 6. d5!)",
+      "isGambit": true
+    },
+    "r1bqkb1r/pppp1ppp/5nn1/3P4/4PP2/2N5/PPP3PP/R1BQKB1R w": {
+      "uci": "e4e5",
+      "san": "e5",
+      "lineName": "Old Line (5...Nc6 6. d5!)",
+      "isGambit": true
+    },
+    "r1bqkbnr/pppp1ppp/6n1/3PP3/5P2/2N5/PPP3PP/R1BQKB1R w": {
+      "uci": "d5d6",
+      "san": "d6",
+      "lineName": "Old Line (5...Nc6 6. d5!)",
+      "isGambit": true
+    },
+    "r1bqk2r/pppp1ppp/5n2/4n3/1b1PP3/2N5/PPP2PPP/R1BQKB1R w": {
+      "uci": "d4e5",
+      "san": "dxe5",
+      "lineName": "Reverse Check (5...Bb4)",
+      "isGambit": true
+    },
+    "r1bqk2r/pppp1ppp/8/4P3/1b2n3/2N5/PPP2PPP/R1BQKB1R w": {
+      "uci": "d1g4",
+      "san": "Qg4",
+      "lineName": "Reverse Check (5...Bb4)",
+      "isGambit": true
+    },
+    "r1bqk2r/pppp1ppp/8/4P3/1b4Q1/2n5/PPP2PPP/R1B1KB1R w": {
+      "uci": "g4b4",
+      "san": "Qxb4",
+      "lineName": "Reverse Check (5...Bb4)",
+      "isGambit": true
+    },
+    "r1b1kb1r/ppppqppp/5nn1/4P3/3P4/2N5/PPP2PPP/R1BQKB1R w": {
+      "uci": "f1e2",
+      "san": "Be2",
+      "lineName": "Counter-Knight (6...Qe7)",
+      "isGambit": true
+    },
+    "r1b1kbnr/ppppqppp/6n1/4P3/3P4/2N5/PPP1BPPP/R1BQK2R w": {
+      "uci": "e1g1",
+      "san": "O-O",
+      "lineName": "Counter-Knight (6...Qe7)",
+      "isGambit": true
+    },
+    "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/2N5/PPPP1PPP/R1BQKBNR w": {
+      "uci": "g1f3",
+      "san": "Nf3",
+      "lineName": "Vienna Move Order Transposition",
+      "isGambit": true
+    },
+    "r1bqk2r/pppp1ppp/2n2n2/4N3/1b2P3/2N5/PPPP1PPP/R1BQKB1R w": {
+      "uci": "e5c6",
+      "san": "Nxc6",
+      "lineName": "Knight Accepted Bypass (4...Bb4)",
+      "isGambit": true
+    },
+    "r1bqk2r/ppp2ppp/2p2n2/8/1b2P3/2N5/PPPP1PPP/R1BQKB1R w": {
+      "uci": "d2d3",
+      "san": "d3",
+      "lineName": "Knight Accepted Bypass (4...Bb4)",
+      "isGambit": true
+    },
+    "r1bqk1nr/pppp1ppp/2n5/2b1p3/4P3/2N2N2/PPPP1PPP/R1BQKB1R w": {
+      "uci": "f3e5",
+      "san": "Nxe5",
+      "lineName": "vs Spanish Four Knights Sidestep (3...Bc5)",
+      "isGambit": true
+    },
+    "r1bqk1nr/pppp1ppp/8/2b1n3/4P3/2N5/PPPP1PPP/R1BQKB1R w": {
+      "uci": "d2d4",
+      "san": "d4",
+      "lineName": "vs Spanish Four Knights Sidestep (3...Bc5)",
+      "isGambit": true
+    },
+    "r1bqk1nr/pppp1ppp/3b4/4n3/3PP3/2N5/PPP2PPP/R1BQKB1R w": {
+      "uci": "d4e5",
+      "san": "dxe5",
+      "lineName": "vs Spanish Four Knights Sidestep (3...Bc5)",
+      "isGambit": true
+    }
+  },
+  "blackmar_diemer": {
+    "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w": {
+      "uci": "d2d4",
+      "san": "d4",
+      "lineName": "Teichmann Main (5. Nxf3)",
+      "isGambit": true
+    },
+    "rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR w": {
+      "uci": "e2e4",
+      "san": "e4",
+      "lineName": "Teichmann Main (5. Nxf3)",
+      "isGambit": true
+    },
+    "rnbqkbnr/ppp1pppp/8/8/3Pp3/8/PPP2PPP/RNBQKBNR w": {
+      "uci": "b1c3",
+      "san": "Nc3",
+      "lineName": "Teichmann Main (5. Nxf3)",
+      "isGambit": true
+    },
+    "rnbqkb1r/ppp1pppp/5n2/8/3Pp3/2N5/PPP2PPP/R1BQKBNR w": {
+      "uci": "f2f3",
+      "san": "f3",
+      "lineName": "Teichmann Main (5. Nxf3)",
+      "isGambit": true
+    },
+    "rnbqkb1r/ppp1pppp/5n2/8/3P4/2N2p2/PPP3PP/R1BQKBNR w": {
+      "uci": "g1f3",
+      "san": "Nxf3",
+      "lineName": "Teichmann Main (5. Nxf3)",
+      "isGambit": true
+    },
+    "rn1qkb1r/ppp1pppp/5n2/8/3P2b1/2N2N2/PPP3PP/R1BQKB1R w": {
+      "uci": "h2h3",
+      "san": "h3",
+      "lineName": "Teichmann Main (5. Nxf3)",
+      "isGambit": true
+    },
+    "rn1qkb1r/ppp1pppp/5n2/8/3P4/2N2b1P/PPP3P1/R1BQKB1R w": {
+      "uci": "d1f3",
+      "san": "Qxf3",
+      "lineName": "Teichmann Main (5. Nxf3)",
+      "isGambit": true
+    },
+    "rn1qkb1r/pp2pppp/2p2n2/8/3P4/2N2Q1P/PPP3P1/R1B1KB1R w": {
+      "uci": "c1e3",
+      "san": "Be3",
+      "lineName": "Teichmann Main (5. Nxf3)",
+      "isGambit": true
+    },
+    "rnbqkb1r/ppp1pp1p/5np1/8/3P4/2N2N2/PPP3PP/R1BQKB1R w": {
+      "uci": "f1c4",
+      "san": "Bc4",
+      "lineName": "Bogoljubow Defense (5...g6)",
+      "isGambit": true
+    },
+    "rnbqk2r/ppp1ppbp/5np1/8/2BP4/2N2N2/PPP3PP/R1BQK2R w": {
+      "uci": "e1g1",
+      "san": "O-O",
+      "lineName": "Bogoljubow Defense (5...g6)",
+      "isGambit": true
+    },
+    "rnbqkb1r/ppp2ppp/4pn2/8/3P4/2N2N2/PPP3PP/R1BQKB1R w": {
+      "uci": "c1g5",
+      "san": "Bg5",
+      "lineName": "Euwe Defense (5...e6)",
+      "isGambit": true
+    },
+    "rnbqk2r/ppp1bppp/4pn2/6B1/3P4/2N2N2/PPP3PP/R2QKB1R w": {
+      "uci": "f1d3",
+      "san": "Bd3",
+      "lineName": "Euwe Defense (5...e6)",
+      "isGambit": true
+    },
+    "rnbqkb1r/pp2pppp/2p2n2/8/3P4/2N2N2/PPP3PP/R1BQKB1R w": {
+      "uci": "f1c4",
+      "san": "Bc4",
+      "lineName": "Ziegler Defense (5...c6)",
+      "isGambit": true
+    },
+    "rn1qkb1r/pp2pppp/2p2n2/5b2/2BP4/2N2N2/PPP3PP/R1BQK2R w": {
+      "uci": "f3e5",
+      "san": "Ne5",
+      "lineName": "Ziegler Defense (5...c6)",
+      "isGambit": true
+    },
+    "rn1qkb1r/ppp1pppp/5n2/5b2/3Pp3/2N2P2/PPP3PP/R1BQKBNR w": {
+      "uci": "f3e4",
+      "san": "fxe4",
+      "lineName": "Gunderam Defense (4...Bf5)",
+      "isGambit": true
+    },
+    "rn1qkb1r/ppp1pppp/8/5b2/3Pn3/2N5/PPP3PP/R1BQKBNR w": {
+      "uci": "d1f3",
+      "san": "Qf3",
+      "lineName": "Gunderam Defense (4...Bf5)",
+      "isGambit": true
+    },
+    "rn1qkb1r/ppp1pppp/3n4/5b2/3P4/2N2Q2/PPP3PP/R1B1KBNR w": {
+      "uci": "c1f4",
+      "san": "Bf4",
+      "lineName": "Gunderam Defense (4...Bf5)",
+      "isGambit": true
+    },
+    "rn1qkb1r/ppp1pppp/5n2/8/3Pp1b1/2N2P2/PPP3PP/R1BQKBNR w": {
+      "uci": "f3e4",
+      "san": "fxe4",
+      "lineName": "Vienna Variation (4...Bg4)",
+      "isGambit": true
+    },
+    "rn1qkb1r/ppp2ppp/5n2/4p3/3PP1b1/2N5/PPP3PP/R1BQKBNR w": {
+      "uci": "g1f3",
+      "san": "Nf3",
+      "lineName": "Vienna Variation (4...Bg4)",
+      "isGambit": true
+    },
+    "rnbqkb1r/pp2pppp/2p2n2/8/3Pp3/2N2P2/PPP3PP/R1BQKBNR w": {
+      "uci": "f3e4",
+      "san": "fxe4",
+      "lineName": "O’Kelly Counter (4...c6)",
+      "isGambit": true
+    },
+    "rnbqkb1r/pp3ppp/2p2n2/4p3/3PP3/2N5/PPP3PP/R1BQKBNR w": {
+      "uci": "g1f3",
+      "san": "Nf3",
+      "lineName": "O’Kelly Counter (4...c6)",
+      "isGambit": true
+    },
+    "rnbqkb1r/ppp1pppp/5n2/3p4/3PP3/8/PPP2PPP/RNBQKBNR w": {
+      "uci": "b1c3",
+      "san": "Nc3",
+      "lineName": "Hubsch Gambit (2...Nf6 3. Nc3)",
+      "isGambit": true
+    },
+    "rnbqkb1r/ppp1pppp/8/3p4/3Pn3/2N5/PPP2PPP/R1BQKBNR w": {
+      "uci": "c3e4",
+      "san": "Nxe4",
+      "lineName": "Hubsch Gambit (2...Nf6 3. Nc3)",
+      "isGambit": true
+    },
+    "rnbqkb1r/ppp1pppp/8/8/3Pp3/8/PPP2PPP/R1BQKBNR w": {
+      "uci": "f2f3",
+      "san": "f3",
+      "lineName": "Hubsch Gambit (2...Nf6 3. Nc3)",
+      "isGambit": true
+    },
+    "rn1qkbnr/ppp1pppp/8/5b2/3Pp3/2N5/PPP2PPP/R1BQKBNR w": {
+      "uci": "f2f3",
+      "san": "f3",
+      "lineName": "vs 3...Bf5 (4. f3)",
+      "isGambit": true
+    },
+    "rn1qkbnr/ppp1pppp/8/5b2/3P4/2N2p2/PPP3PP/R1BQKBNR w": {
+      "uci": "d1f3",
+      "san": "Qxf3",
+      "lineName": "vs 3...Bf5 (4. f3)",
+      "isGambit": true
+    },
+    "rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR w": {
+      "uci": "d2d4",
+      "san": "d4",
+      "lineName": "Scandinavian Move-Order (1.e4 d5 2.d4)",
+      "isGambit": true
+    }
+  },
+  "jerome_gambit": {
+    "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w": {
+      "uci": "e2e4",
+      "san": "e4",
+      "lineName": "Jerome Sacrifice (4. Bxf7+!)",
+      "isGambit": true
+    },
+    "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w": {
+      "uci": "g1f3",
+      "san": "Nf3",
+      "lineName": "Jerome Sacrifice (4. Bxf7+!)",
+      "isGambit": true
+    },
+    "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w": {
+      "uci": "f1c4",
+      "san": "Bc4",
+      "lineName": "Jerome Sacrifice (4. Bxf7+!)",
+      "isGambit": true
+    },
+    "r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w": {
+      "uci": "c4f7",
+      "san": "Bxf7+",
+      "lineName": "Jerome Sacrifice (4. Bxf7+!)",
+      "isGambit": true
+    },
+    "r1bq2nr/pppp1kpp/2n5/2b1p3/4P3/5N2/PPPP1PPP/RNBQK2R w": {
+      "uci": "f3e5",
+      "san": "Nxe5+",
+      "lineName": "Jerome Sacrifice (4. Bxf7+!)",
+      "isGambit": true
+    },
+    "r1bq2nr/pppp1kpp/8/2b1n3/4P3/8/PPPP1PPP/RNBQK2R w": {
+      "uci": "d1h5",
+      "san": "Qh5+",
+      "lineName": "Jerome Sacrifice (4. Bxf7+!)",
+      "isGambit": true
+    },
+    "r1bq1knr/pppp2pp/8/2b1n2Q/4P3/8/PPPP1PPP/RNB1K2R w": {
+      "uci": "h5e5",
+      "san": "Qxe5",
+      "lineName": "Jerome Sacrifice (4. Bxf7+!)",
+      "isGambit": true
+    },
+    "r1bq1knr/ppp3pp/3p4/2b1Q3/4P3/8/PPPP1PPP/RNB1K2R w": {
+      "uci": "e5c3",
+      "san": "Qc3",
+      "lineName": "Jerome Sacrifice (4. Bxf7+!)",
+      "isGambit": true
+    },
+    "r1bq2nr/pppp2pp/4k3/2b1n2Q/4P3/8/PPPP1PPP/RNB1K2R w": {
+      "uci": "h5f5",
+      "san": "Qf5+",
+      "lineName": "Jerome vs 5...Ke8 (6. Qh5+)",
+      "isGambit": true
+    },
+    "r1bq2nr/pppp2pp/3k4/2b1nQ2/4P3/8/PPPP1PPP/RNB1K2R w": {
+      "uci": "d2d4",
+      "san": "d4",
+      "lineName": "Jerome vs 5...Ke8 (6. Qh5+)",
+      "isGambit": true
+    },
+    "r1bq2nr/pppp1kpp/6n1/2b4Q/4P3/8/PPPP1PPP/RNB1K2R w": {
+      "uci": "h5c5",
+      "san": "Qxc5",
+      "lineName": "Jerome vs 5...Ng6 (6. Qd5+)",
+      "isGambit": true
+    },
+    "r1bq1knr/pppp2pp/2n5/2b1N3/4P3/8/PPPP1PPP/RNBQK2R w": {
+      "uci": "e5c6",
+      "san": "Nxc6",
+      "lineName": "Jerome Declined 5...Kf8",
+      "isGambit": true
+    },
+    "r1bq1knr/ppp3pp/2p5/2b5/4P3/8/PPPP1PPP/RNBQK2R w": {
+      "uci": "d2d3",
+      "san": "d3",
+      "lineName": "Jerome Declined 5...Kf8",
+      "isGambit": true
+    },
+    "r1bq1knr/pppp1Bpp/2n5/2b1p3/4P3/5N2/PPPP1PPP/RNBQK2R w": {
+      "uci": "f7b3",
+      "san": "Bb3",
+      "lineName": "Jerome vs 4...Kf8",
+      "isGambit": true
+    },
+    "r1bq1knr/ppp3pp/2np4/2b1p3/4P3/1B3N2/PPPP1PPP/RNBQK2R w": {
+      "uci": "d2d3",
+      "san": "d3",
+      "lineName": "Jerome vs 4...Kf8",
+      "isGambit": true
+    },
+    "r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w": {
+      "uci": "f3g5",
+      "san": "Ng5",
+      "lineName": "Two Knights Fallback (Fried Liver)",
+      "isGambit": true
+    },
+    "r1bqkb1r/ppp2ppp/2n2n2/3pp1N1/2B1P3/8/PPPP1PPP/RNBQK2R w": {
+      "uci": "e4d5",
+      "san": "exd5",
+      "lineName": "Two Knights Fallback (Fried Liver)",
+      "isGambit": true
+    },
+    "r1bqkb1r/ppp2ppp/5n2/n2Pp1N1/2B5/8/PPPP1PPP/RNBQK2R w": {
+      "uci": "c4b5",
+      "san": "Bb5+",
+      "lineName": "Two Knights Fallback (Fried Liver)",
+      "isGambit": true
+    }
+  },
+  "englund_gambit": {
+    "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b": {
+      "uci": "e7e5",
+      "san": "e5",
+      "lineName": "Main Queen Trap (3...Qe7!)",
+      "isGambit": true
+    },
+    "rnbqkbnr/pppp1ppp/8/4P3/8/8/PPP1PPPP/RNBQKBNR b": {
+      "uci": "b8c6",
+      "san": "Nc6",
+      "lineName": "Main Queen Trap (3...Qe7!)",
+      "isGambit": true
+    },
+    "r1bqkbnr/pppp1ppp/2n5/4P3/8/5N2/PPP1PPPP/RNBQKB1R b": {
+      "uci": "d8e7",
+      "san": "Qe7",
+      "lineName": "Main Queen Trap (3...Qe7!)",
+      "isGambit": true
+    },
+    "r1b1kbnr/ppppqppp/2n5/4P3/5B2/5N2/PPP1PPPP/RN1QKB1R b": {
+      "uci": "e7b4",
+      "san": "Qb4+",
+      "lineName": "Main Queen Trap (3...Qe7!)",
+      "isGambit": true
+    },
+    "r1b1kbnr/pppp1ppp/2n5/4P3/1q6/5N2/PPPBPPPP/RN1QKB1R b": {
+      "uci": "b4b2",
+      "san": "Qxb2",
+      "lineName": "Main Queen Trap (3...Qe7!)",
+      "isGambit": true
+    },
+    "r1b1kbnr/pppp1ppp/2n5/4P3/8/2B2N2/PqP1PPPP/RN1QKB1R b": {
+      "uci": "f8b4",
+      "san": "Bb4",
+      "lineName": "Main Queen Trap (3...Qe7!)",
+      "isGambit": true
+    },
+    "r1b1k1nr/pppp1ppp/2n5/4P3/1b6/2B2N2/PqPQPPPP/RN2KB1R b": {
+      "uci": "b4c3",
+      "san": "Bxc3",
+      "lineName": "Main Queen Trap (3...Qe7!)",
+      "isGambit": true
+    },
+    "r1b1k1nr/pppp1ppp/2n5/4P3/8/2Q2N2/PqP1PPPP/RN2KB1R b": {
+      "uci": "b2c1",
+      "san": "Qc1#",
+      "lineName": "Main Queen Trap (3...Qe7!)",
+      "isGambit": true
+    },
+    "r1b1kbnr/pppp1ppp/2n5/4P3/1q3B2/2N2N2/PPP1PPPP/R2QKB1R b": {
+      "uci": "b4f4",
+      "san": "Qxf4",
+      "lineName": "Main Trap Refusal (5. Nc3)",
+      "isGambit": true
+    },
+    "r1b1kbnr/pppp1ppp/2n5/3NP3/5q2/5N2/PPP1PPPP/R2QKB1R b": {
+      "uci": "f4e4",
+      "san": "Qe4",
+      "lineName": "Main Trap Refusal (5. Nc3)",
+      "isGambit": true
+    },
+    "r1b1kbnr/ppppqppp/2n5/3QP3/8/5N2/PPP1PPPP/RNB1KB1R b": {
+      "uci": "f7f6",
+      "san": "f6",
+      "lineName": "vs 4. Qd5 (4...f6!)",
+      "isGambit": true
+    },
+    "r1b1kbnr/ppppq1pp/2n2P2/3Q4/8/5N2/PPP1PPPP/RNB1KB1R b": {
+      "uci": "g8f6",
+      "san": "Nxf6",
+      "lineName": "vs 4. Qd5 (4...f6!)",
+      "isGambit": true
+    },
+    "r1b1kb1r/ppppq1pp/2n2n2/8/8/1Q3N2/PPP1PPPP/RNB1KB1R b": {
+      "uci": "d7d5",
+      "san": "d5",
+      "lineName": "vs 4. Qd5 (4...f6!)",
+      "isGambit": true
+    },
+    "r1b1kbnr/ppppqppp/2n5/4P3/8/2N2N2/PPP1PPPP/R1BQKB1R b": {
+      "uci": "c6e5",
+      "san": "Nxe5",
+      "lineName": "vs 4. Nc3 (4...Nxe5)",
+      "isGambit": true
+    },
+    "r1b1kbnr/ppppqppp/8/4N3/8/2N5/PPP1PPPP/R1BQKB1R b": {
+      "uci": "e7e5",
+      "san": "Qxe5",
+      "lineName": "vs 4. Nc3 (4...Nxe5)",
+      "isGambit": true
+    },
+    "r1b1kbnr/pppp1ppp/8/4q3/4P3/2N5/PPP2PPP/R1BQKB1R b": {
+      "uci": "f8b4",
+      "san": "Bb4",
+      "lineName": "vs 4. Nc3 (4...Nxe5)",
+      "isGambit": true
+    },
+    "r1b1kbnr/ppppqppp/2n5/4P1B1/8/5N2/PPP1PPPP/RN1QKB1R b": {
+      "uci": "e7b4",
+      "san": "Qb4+",
+      "lineName": "vs 4. Bg5 (4...Qb4+)",
+      "isGambit": true
+    },
+    "r1b1kbnr/pppp1ppp/2n5/4P1B1/1q6/2N2N2/PPP1PPPP/R2QKB1R b": {
+      "uci": "b4b2",
+      "san": "Qxb2",
+      "lineName": "vs 4. Bg5 (4...Qb4+)",
+      "isGambit": true
+    },
+    "r1b1kbnr/pppp1ppp/2n5/4P3/8/2N2N2/PqPBPPPP/R2QKB1R b": {
+      "uci": "c6b4",
+      "san": "Nb4",
+      "lineName": "vs 4. Bg5 (4...Qb4+)",
+      "isGambit": true
+    },
+    "r1bqkbnr/pppp2pp/2n2P2/8/8/5N2/PPP1PPPP/RNBQKB1R b": {
+      "uci": "g8f6",
+      "san": "Nxf6",
+      "lineName": "Soller Gambit Deferred (3...f6!)",
+      "isGambit": true
+    },
+    "r1bqkb1r/pppp2pp/2n2n2/6B1/8/5N2/PPP1PPPP/RN1QKB1R b": {
+      "uci": "h7h6",
+      "san": "h6",
+      "lineName": "Soller Gambit Deferred (3...f6!)",
+      "isGambit": true
+    },
+    "r1bqkb1r/pppp2p1/2n2n1p/8/7B/5N2/PPP1PPPP/RN1QKB1R b": {
+      "uci": "f8c5",
+      "san": "Bc5",
+      "lineName": "Soller Gambit Deferred (3...f6!)",
+      "isGambit": true
+    },
+    "r1bqkbnr/pppp1ppp/2n5/4P3/5B2/8/PPP1PPPP/RN1QKBNR b": {
+      "uci": "d8e7",
+      "san": "Qe7",
+      "lineName": "vs 3. Bf4 (3...Qe7)",
+      "isGambit": true
+    },
+    "r1bqkbnr/pppp1ppp/2n5/4P3/5P2/8/PPP1P1PP/RNBQKBNR b": {
+      "uci": "d7d6",
+      "san": "d6",
+      "lineName": "vs 3. f4 (3...Bc5)",
+      "isGambit": true
+    },
+    "r1bqkbnr/ppp2ppp/2nP4/8/5P2/8/PPP1P1PP/RNBQKBNR b": {
+      "uci": "f8d6",
+      "san": "Bxd6",
+      "lineName": "vs 3. f4 (3...Bc5)",
+      "isGambit": true
+    },
+    "r1bqk1nr/ppp2ppp/2nb4/8/5P2/5N2/PPP1P1PP/RNBQKB1R b": {
+      "uci": "c8g4",
+      "san": "Bg4",
+      "lineName": "vs 3. f4 (3...Bc5)",
+      "isGambit": true
+    },
+    "rnbqkbnr/pppp1ppp/8/4p3/3P4/5N2/PPP1PPPP/RNBQKB1R b": {
+      "uci": "e5e4",
+      "san": "e4",
+      "lineName": "Declined 2. Nf3 (2...e4!)",
+      "isGambit": true
+    },
+    "rnbqkbnr/pppp1ppp/8/8/3Pp3/8/PPPNPPPP/RNBQKB1R b": {
+      "uci": "d7d5",
+      "san": "d5",
+      "lineName": "Declined 2. Nf3 (2...e4!)",
+      "isGambit": true
+    },
+    "rnbqkbnr/ppp2ppp/8/3p4/2PPp3/8/PP1NPPPP/RNBQKB1R b": {
+      "uci": "c7c6",
+      "san": "c6",
+      "lineName": "Declined 2. Nf3 (2...e4!)",
+      "isGambit": true
+    },
+    "rnbqkbnr/pp3ppp/2p5/3p4/2PPp3/2N5/PP1NPPPP/R1BQKB1R b": {
+      "uci": "g8f6",
+      "san": "Nf6",
+      "lineName": "Declined 2. Nf3 (2...e4!)",
+      "isGambit": true
+    },
+    "rnbqkbnr/pppp1ppp/8/4p3/3P4/4P3/PPP2PPP/RNBQKBNR b": {
+      "uci": "e5d4",
+      "san": "exd4",
+      "lineName": "Declined 2. e3 (2...exd4)",
+      "isGambit": true
+    },
+    "rnbqkbnr/pppp1ppp/8/8/3P4/8/PPP2PPP/RNBQKBNR b": {
+      "uci": "d7d5",
+      "san": "d5",
+      "lineName": "Declined 2. e3 (2...exd4)",
+      "isGambit": true
+    },
+    "rnbqkbnr/ppp2ppp/8/3p4/3P4/5N2/PPP2PPP/RNBQKB1R b": {
+      "uci": "g8f6",
+      "san": "Nf6",
+      "lineName": "Declined 2. e3 (2...exd4)",
+      "isGambit": true
+    },
+    "rnbqkbnr/pppp1ppp/8/4p3/2PP4/8/PP2PPPP/RNBQKBNR b": {
+      "uci": "e5d4",
+      "san": "exd4",
+      "lineName": "Declined 2. c4 (2...exd4)",
+      "isGambit": true
+    },
+    "rnbqkbnr/pppp1ppp/8/8/2PQ4/8/PP2PPPP/RNB1KBNR b": {
+      "uci": "b8c6",
+      "san": "Nc6",
+      "lineName": "Declined 2. c4 (2...exd4)",
+      "isGambit": true
+    },
+    "r1bqkbnr/pppp1ppp/2n5/8/2P5/8/PP2PPPP/RNBQKBNR b": {
+      "uci": "g8f6",
+      "san": "Nf6",
+      "lineName": "Declined 2. c4 (2...exd4)",
+      "isGambit": true
+    }
+  },
+  "rousseau_gambit": {
+    "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b": {
+      "uci": "e7e5",
+      "san": "e5",
+      "lineName": "Accepted Push (4. exf5 e4!)",
+      "isGambit": true
+    },
+    "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b": {
+      "uci": "b8c6",
+      "san": "Nc6",
+      "lineName": "Accepted Push (4. exf5 e4!)",
+      "isGambit": true
+    },
+    "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b": {
+      "uci": "f7f5",
+      "san": "f5",
+      "lineName": "Accepted Push (4. exf5 e4!)",
+      "isGambit": true
+    },
+    "r1bqkbnr/pppp2pp/2n5/4pP2/2B5/5N2/PPPP1PPP/RNBQK2R b": {
+      "uci": "e5e4",
+      "san": "e4",
+      "lineName": "Accepted Push (4. exf5 e4!)",
+      "isGambit": true
+    },
+    "r1bqkbnr/pppp2pp/2n5/5P2/2B1p3/8/PPPP1PPP/RNBQK1NR b": {
+      "uci": "g8f6",
+      "san": "Nf6",
+      "lineName": "Accepted Push (4. exf5 e4!)",
+      "isGambit": true
+    },
+    "r1bqkb1r/pppp2pp/2n2n2/5P2/2B1p3/3P4/PPP2PPP/RNBQK1NR b": {
+      "uci": "d7d5",
+      "san": "d5",
+      "lineName": "Accepted Push (4. exf5 e4!)",
+      "isGambit": true
+    },
+    "r1bqkb1r/ppp3pp/2n2n2/1B1p1P2/4p3/3P4/PPP2PPP/RNBQK1NR b": {
+      "uci": "c8f5",
+      "san": "Bxf5",
+      "lineName": "Accepted Push (4. exf5 e4!)",
+      "isGambit": true
+    },
+    "r1bqkbnr/pppp2pp/2n5/5P2/2B1p3/5N2/PPPPQPPP/RNB1K2R b": {
+      "uci": "d8e7",
+      "san": "Qe7",
+      "lineName": "Accepted Queen Trap (5. Qe2 Qe7)",
+      "isGambit": true
+    },
+    "r1b1kbnr/ppppq1pp/2n5/5P2/2B1p3/8/PPPPQPPP/RNB1K1NR b": {
+      "uci": "g8f6",
+      "san": "Nf6",
+      "lineName": "Accepted Queen Trap (5. Qe2 Qe7)",
+      "isGambit": true
+    },
+    "r1b1kb1r/ppppq1pp/2n2n2/5P2/2B1p3/2N5/PPPPQPPP/R1B1K1NR b": {
+      "uci": "c6d4",
+      "san": "Nd4",
+      "lineName": "Accepted Queen Trap (5. Qe2 Qe7)",
+      "isGambit": true
+    },
+    "r1bqkbnr/pppp2pp/2n5/4pp2/2B1P3/3P1N2/PPP2PPP/RNBQK2R b": {
+      "uci": "g8f6",
+      "san": "Nf6",
+      "lineName": "Solid Push (4. d3)",
+      "isGambit": true
+    },
+    "r1bqkb1r/pppp2pp/2n2n2/4pp2/2B1P3/2NP1N2/PPP2PPP/R1BQK2R b": {
+      "uci": "f8b4",
+      "san": "Bb4",
+      "lineName": "Solid Push (4. d3)",
+      "isGambit": true
+    },
+    "r1bqk2r/pppp2pp/2n2n2/4pp2/1bB1P3/2NP1N2/PPP2PPP/R1BQ1RK1 b": {
+      "uci": "b4c3",
+      "san": "Bxc3",
+      "lineName": "Solid Push (4. d3)",
+      "isGambit": true
+    },
+    "r1bqk2r/pppp2pp/2n2n2/4pp2/2B1P3/2PP1N2/P1P2PPP/R1BQ1RK1 b": {
+      "uci": "d7d6",
+      "san": "d6",
+      "lineName": "Solid Push (4. d3)",
+      "isGambit": true
+    },
+    "r1bqkbnr/pppp2pp/2n5/4pp2/2BPP3/5N2/PPP2PPP/RNBQK2R b": {
+      "uci": "f5e4",
+      "san": "fxe4",
+      "lineName": "Center Counter (4. d4 fxe4!)",
+      "isGambit": true
+    },
+    "r1bqkbnr/pppp2pp/2n5/4N3/2BPp3/8/PPP2PPP/RNBQK2R b": {
+      "uci": "d7d5",
+      "san": "d5",
+      "lineName": "Center Counter (4. d4 fxe4!)",
+      "isGambit": true
+    },
+    "r1bqkbnr/ppp3pp/2n5/3pN2Q/2BPp3/8/PPP2PPP/RNB1K2R b": {
+      "uci": "g7g6",
+      "san": "g6",
+      "lineName": "Center Counter (4. d4 fxe4!)",
+      "isGambit": true
+    },
+    "r1bqkbnr/ppp4p/2n3N1/3p3Q/2BPp3/8/PPP2PPP/RNB1K2R b": {
+      "uci": "g8f6",
+      "san": "Nf6",
+      "lineName": "Center Counter (4. d4 fxe4!)",
+      "isGambit": true
+    },
+    "r1bqkbBr/pppp2pp/2n5/4pp2/4P3/5N2/PPPP1PPP/RNBQK2R b": {
+      "uci": "h8g8",
+      "san": "Rxg8",
+      "lineName": "Bishop Takes Knight (4. Bxg8 Rxg8!)",
+      "isGambit": true
+    },
+    "r1bqkbr1/pppp2pp/2n5/4pp2/3PP3/5N2/PPP2PPP/RNBQK2R b": {
+      "uci": "f5e4",
+      "san": "fxe4",
+      "lineName": "Bishop Takes Knight (4. Bxg8 Rxg8!)",
+      "isGambit": true
+    },
+    "r1bqkbr1/pppp2pp/2n5/4N3/3Pp3/8/PPP2PPP/RNBQK2R b": {
+      "uci": "c6e5",
+      "san": "Nxe5",
+      "lineName": "Bishop Takes Knight (4. Bxg8 Rxg8!)",
+      "isGambit": true
+    },
+    "r1bqkbr1/pppp2pp/8/4P3/4p3/8/PPP2PPP/RNBQK2R b": {
+      "uci": "d7d5",
+      "san": "d5",
+      "lineName": "Bishop Takes Knight (4. Bxg8 Rxg8!)",
+      "isGambit": true
+    },
+    "r1bqkbnr/pppp2pp/2n5/4pp2/2B1P3/2N2N2/PPPP1PPP/R1BQK2R b": {
+      "uci": "f5e4",
+      "san": "fxe4",
+      "lineName": "Four Knights Sidestep (4. Nc3 fxe4)",
+      "isGambit": true
+    },
+    "r1bqkbnr/pppp2pp/2n5/4p3/2B1N3/5N2/PPPP1PPP/R1BQK2R b": {
+      "uci": "d7d5",
+      "san": "d5",
+      "lineName": "Four Knights Sidestep (4. Nc3 fxe4)",
+      "isGambit": true
+    },
+    "r1bqkbnr/ppp3pp/2n5/3pp3/4N3/3B1N2/PPPP1PPP/R1BQK2R b": {
+      "uci": "d5e4",
+      "san": "dxe4",
+      "lineName": "Four Knights Sidestep (4. Nc3 fxe4)",
+      "isGambit": true
+    },
+    "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b": {
+      "uci": "g8f6",
+      "san": "Nf6",
+      "lineName": "vs Spanish Sidestep (3. Bb5 Nf6)",
+      "isGambit": true
+    },
+    "r1bqkb1r/pppp1ppp/2n2n2/1B2p3/4P3/5N2/PPPP1PPP/RNBQ1RK1 b": {
+      "uci": "f6e4",
+      "san": "Nxe4",
+      "lineName": "vs Spanish Sidestep (3. Bb5 Nf6)",
+      "isGambit": true
+    }
+  },
+  "albin_countergambit": {
+    "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b": {
+      "uci": "d7d5",
+      "san": "d5",
+      "lineName": "Lasker Trap (4. e3 Bb4+ 5. Bd2 dxe3!)",
+      "isGambit": true
+    },
+    "rnbqkbnr/ppp1pppp/8/3p4/2PP4/8/PP2PPPP/RNBQKBNR b": {
+      "uci": "e7e5",
+      "san": "e5",
+      "lineName": "Lasker Trap (4. e3 Bb4+ 5. Bd2 dxe3!)",
+      "isGambit": true
+    },
+    "rnbqkbnr/ppp2ppp/8/3pP3/2P5/8/PP2PPPP/RNBQKBNR b": {
+      "uci": "d5d4",
+      "san": "d4",
+      "lineName": "Lasker Trap (4. e3 Bb4+ 5. Bd2 dxe3!)",
+      "isGambit": true
+    },
+    "rnbqkbnr/ppp2ppp/8/4P3/2Pp4/4P3/PP3PPP/RNBQKBNR b": {
+      "uci": "f8b4",
+      "san": "Bb4+",
+      "lineName": "Lasker Trap (4. e3 Bb4+ 5. Bd2 dxe3!)",
+      "isGambit": true
+    },
+    "rnbqk1nr/ppp2ppp/8/4P3/1bPp4/4P3/PP1B1PPP/RN1QKBNR b": {
+      "uci": "d4e3",
+      "san": "dxe3",
+      "lineName": "Lasker Trap (4. e3 Bb4+ 5. Bd2 dxe3!)",
+      "isGambit": true
+    },
+    "rnbqk1nr/ppp2ppp/8/4P3/1BP5/4p3/PP3PPP/RN1QKBNR b": {
+      "uci": "e3f2",
+      "san": "exf2+",
+      "lineName": "Lasker Trap (4. e3 Bb4+ 5. Bd2 dxe3!)",
+      "isGambit": true
+    },
+    "rnbqk1nr/ppp2ppp/8/4P3/1BP5/8/PP2KpPP/RN1Q1BNR b": {
+      "uci": "f2g1n",
+      "san": "fxg1=N+",
+      "lineName": "Lasker Trap (4. e3 Bb4+ 5. Bd2 dxe3!)",
+      "isGambit": true
+    },
+    "rnbqk1nr/ppp2ppp/8/4P3/1BP5/8/PP2K1PP/RN1Q1BR1 b": {
+      "uci": "c8g4",
+      "san": "Bg4+",
+      "lineName": "Lasker Trap (4. e3 Bb4+ 5. Bd2 dxe3!)",
+      "isGambit": true
+    },
+    "rnbqkbnr/ppp2ppp/8/4P3/2Pp4/5N2/PP2PPPP/RNBQKB1R b": {
+      "uci": "b8c6",
+      "san": "Nc6",
+      "lineName": "Main Push (4. Nf3 Nc6 5. g3)",
+      "isGambit": true
+    },
+    "r1bqkbnr/ppp2ppp/2n5/4P3/2Pp4/5NP1/PP2PP1P/RNBQKB1R b": {
+      "uci": "c8g4",
+      "san": "Bg4",
+      "lineName": "Main Push (4. Nf3 Nc6 5. g3)",
+      "isGambit": true
+    },
+    "r2qkbnr/ppp2ppp/2n5/4P3/2Pp2b1/5NP1/PP2PPBP/RNBQK2R b": {
+      "uci": "d8d7",
+      "san": "Qd7",
+      "lineName": "Main Push (4. Nf3 Nc6 5. g3)",
+      "isGambit": true
+    },
+    "r3kbnr/pppq1ppp/2n5/4P3/2Pp2b1/5NP1/PP2PPBP/RNBQ1RK1 b": {
+      "uci": "e8c8",
+      "san": "O-O-O",
+      "lineName": "Main Push (4. Nf3 Nc6 5. g3)",
+      "isGambit": true
+    },
+    "r1bqkbnr/ppp2ppp/2n5/4P3/2Pp4/P4N2/1P2PPPP/RNBQKB1R b": {
+      "uci": "c8g4",
+      "san": "Bg4",
+      "lineName": "Modern Line (4. Nf3 Nc6 5. a3)",
+      "isGambit": true
+    },
+    "r2qkbnr/ppp2ppp/2n5/4P3/2Pp2b1/P4N2/1P1NPPPP/R1BQKB1R b": {
+      "uci": "d8e7",
+      "san": "Qe7",
+      "lineName": "Modern Line (4. Nf3 Nc6 5. a3)",
+      "isGambit": true
+    },
+    "r3kbnr/ppp1qppp/2n5/4P3/2Pp2b1/P4N1P/1P1NPPP1/R1BQKB1R b": {
+      "uci": "g4f3",
+      "san": "Bxf3",
+      "lineName": "Modern Line (4. Nf3 Nc6 5. a3)",
+      "isGambit": true
+    },
+    "r1bqkbnr/ppp2ppp/2n5/4P3/2Pp4/5N2/PP1NPPPP/R1BQKB1R b": {
+      "uci": "d8e7",
+      "san": "Qe7",
+      "lineName": "Spassky Line (4. Nf3 Nc6 5. Nbd2)",
+      "isGambit": true
+    },
+    "r1b1kbnr/ppp1qppp/2n5/4P3/2Pp4/1N3N2/PP2PPPP/R1BQKB1R b": {
+      "uci": "c8g4",
+      "san": "Bg4",
+      "lineName": "Spassky Line (4. Nf3 Nc6 5. Nbd2)",
+      "isGambit": true
+    },
+    "r3kbnr/ppp1qppp/2n5/4P3/2PN2b1/5N2/PP2PPPP/R1BQKB1R b": {
+      "uci": "e8c8",
+      "san": "O-O-O",
+      "lineName": "Spassky Line (4. Nf3 Nc6 5. Nbd2)",
+      "isGambit": true
+    },
+    "rnbqkbnr/ppp2ppp/8/3Pp3/3P4/8/PP2PPPP/RNBQKBNR b": {
+      "uci": "d8d5",
+      "san": "Qxd5",
+      "lineName": "Exchange Sidestep (3. cxd5)",
+      "isGambit": true
+    },
+    "rnb1kbnr/ppp2ppp/8/3qp3/3P4/5N2/PP2PPPP/RNBQKB1R b": {
+      "uci": "b8c6",
+      "san": "Nc6",
+      "lineName": "Exchange Sidestep (3. cxd5)",
+      "isGambit": true
+    },
+    "r1b1kbnr/ppp2ppp/2n5/3qp3/3P4/2N2N2/PP2PPPP/R1BQKB1R b": {
+      "uci": "f8b4",
+      "san": "Bb4",
+      "lineName": "Exchange Sidestep (3. cxd5)",
+      "isGambit": true
+    },
+    "rnbqkbnr/ppp2ppp/8/3pp3/2PP4/4P3/PP3PPP/RNBQKBNR b": {
+      "uci": "e5d4",
+      "san": "exd4",
+      "lineName": "Slow 3. e3 (3...exd4)",
+      "isGambit": true
+    },
+    "rnbqkbnr/ppp2ppp/8/3p4/2PP4/8/PP3PPP/RNBQKBNR b": {
+      "uci": "g8f6",
+      "san": "Nf6",
+      "lineName": "Slow 3. e3 (3...exd4)",
+      "isGambit": true
+    },
+    "rnbqkb1r/ppp2ppp/5n2/3p4/2PP4/2N5/PP3PPP/R1BQKBNR b": {
+      "uci": "f8b4",
+      "san": "Bb4",
+      "lineName": "Slow 3. e3 (3...exd4)",
+      "isGambit": true
+    },
+    "rnbqkbnr/ppp2ppp/8/3pp3/2PP4/5N2/PP2PPPP/RNBQKB1R b": {
+      "uci": "e5e4",
+      "san": "e4",
+      "lineName": "Early 3. Nf3 (3...e4!)",
+      "isGambit": true
+    },
+    "rnbqkbnr/ppp2ppp/8/3p4/2PPp3/8/PP1NPPPP/RNBQKB1R b": {
+      "uci": "c7c6",
+      "san": "c6",
+      "lineName": "Early 3. Nf3 (3...e4!)",
+      "isGambit": true
+    },
+    "rnbqkbnr/pp3ppp/2p5/3p4/2PPp3/2N5/PP1NPPPP/R1BQKB1R b": {
+      "uci": "g8f6",
+      "san": "Nf6",
+      "lineName": "Early 3. Nf3 (3...e4!)",
+      "isGambit": true
     }
   }
 };

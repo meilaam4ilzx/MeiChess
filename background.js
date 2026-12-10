@@ -65,6 +65,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       multiPv: msg.multiPv,
       depth: msg.depth,
       style: msg.style || 'gm',
+      cloudBook: msg.cloudBook || 'off',
+      polyglotMode: msg.polyglotMode || 'best',
+      activeBookId: msg.activeBookId || null,
     };
 
     ensureOffscreen()
@@ -94,7 +97,25 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return false;
   }
 
-  if (msg.target === 'background' && (msg.type === 'COACH_UPDATE' || msg.type === 'ENGINE_STATUS')) {
+  if (msg.type === 'BOOKS_UPDATED') {
+    chrome.runtime.getContexts({
+      contextTypes: ['OFFSCREEN_DOCUMENT'],
+      documentUrls: [chrome.runtime.getURL('offscreen.html')],
+    }).then((contexts) => {
+      if (contexts.length > 0) {
+        dispatchToOffscreen({ target: 'offscreen', type: 'BOOKS_UPDATED' });
+      }
+    }).catch(() => {});
+
+    chrome.tabs.query({ url: ['*://*.chess.com/*', '*://*.lichess.org/*'] }, (tabs) => {
+      for (const tab of tabs || []) {
+        chrome.tabs.sendMessage(tab.id, { type: 'BOOKS_UPDATED' }).catch(() => {});
+      }
+    });
+    return false;
+  }
+
+  if (msg.target === 'background' && (msg.type === 'COACH_UPDATE' || msg.type === 'ENGINE_STATUS' || msg.type === 'BOOK_RESULT')) {
     resolveTabId().then((tabId) => {
       if (tabId !== null) {
         chrome.tabs.sendMessage(tabId, msg).catch(() => {});
