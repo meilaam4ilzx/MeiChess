@@ -7,6 +7,7 @@ const defaults = {
   moveClassify: true,
   turbo: false,
   soundAlert: true,
+  elo: 3200,
   side: 'auto',
   multiPv: 1,
   style: 'gm',
@@ -30,6 +31,19 @@ const blackOpeningEl = document.getElementById('blackOpening');
 const cloudBookEl = document.getElementById('cloudBook');
 const manageBooksBtn = document.getElementById('manageBooksBtn');
 const binStatusEl = document.getElementById('binStatus');
+const eloSlider = document.getElementById('eloSlider');
+const eloValEl = document.getElementById('eloVal');
+
+function renderEloLabel(elo) {
+  const val = Number(elo) || 3200;
+  if (val >= 3200) {
+    eloValEl.textContent = 'Max (Stockfish 19)';
+    eloValEl.classList.remove('limited');
+  } else {
+    eloValEl.textContent = `Elo ${val}`;
+    eloValEl.classList.add('limited');
+  }
+}
 
 function populateOpenings() {
   const metas = window.SF_OPENINGS_META || [];
@@ -108,6 +122,8 @@ chrome.storage.local.get(['sfSettings', 'sfBookConfig'], (res) => {
   whiteOpeningEl.value = state.whiteOpening || 'auto';
   blackOpeningEl.value = state.blackOpening || 'auto';
   cloudBookEl.value = bookConfig.cloudBook || 'off';
+  eloSlider.value = String(state.elo || 3200);
+  renderEloLabel(state.elo || 3200);
 
   setActiveGroup('sideGroup', state.side);
   setActiveGroup('styleGroup', state.style);
@@ -133,6 +149,21 @@ whiteOpeningEl.addEventListener('change', () => {
 
 blackOpeningEl.addEventListener('change', () => {
   state.blackOpening = blackOpeningEl.value;
+  save();
+});
+
+let eloSaveTimer = null;
+eloSlider.addEventListener('input', () => {
+  const val = Number(eloSlider.value) || 3200;
+  state.elo = val;
+  renderEloLabel(val);
+  clearTimeout(eloSaveTimer);
+  eloSaveTimer = setTimeout(() => save(), 80);
+});
+eloSlider.addEventListener('change', () => {
+  clearTimeout(eloSaveTimer);
+  state.elo = Number(eloSlider.value) || 3200;
+  renderEloLabel(state.elo);
   save();
 });
 

@@ -67,6 +67,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       style: msg.style || 'gm',
       turbo: Boolean(msg.turbo),
       threatArrow: msg.threatArrow !== false,
+      elo: Number(msg.elo) || 3200,
       cloudBook: msg.cloudBook || 'off',
       polyglotMode: msg.polyglotMode || 'best',
       activeBookId: msg.activeBookId || null,

@@ -271,6 +271,68 @@
       color: #d4a24c;
     }
 
+    .elo-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 10px 7px;
+    }
+
+    .elo-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 5px;
+    }
+
+    .elo-title {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-secondary);
+    }
+
+    .elo-val {
+      font-size: 11px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: #84be48;
+    }
+
+    .elo-val.limited {
+      color: #d4a24c;
+    }
+
+    input[type="range"].elo-slider {
+      width: 100%;
+      -webkit-appearance: none;
+      appearance: none;
+      height: 4px;
+      background: #33302b;
+      border-radius: 999px;
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type="range"].elo-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: var(--green);
+      border: 2px solid #edeae4;
+      cursor: pointer;
+    }
+
+    .elo-ticks {
+      display: flex;
+      justify-content: space-between;
+      margin-top: 4px;
+      font-size: 9.5px;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
     .footer {
       padding: 9px 14px 10px;
       background: var(--surface);
@@ -330,6 +392,20 @@
         <span class="toggle-label">Sound Alert</span>
         <span class="switch"><input type="checkbox" id="soundAlert" checked /><span class="track"></span></span>
       </label>
+    </div>
+
+    <div class="elo-card">
+      <div class="elo-head">
+        <span class="elo-title">Strength (Elo)</span>
+        <span class="elo-val" id="eloVal">Max (Stockfish 19)</span>
+      </div>
+      <input class="elo-slider" type="range" id="eloSlider" min="400" max="3200" step="100" value="3200" />
+      <div class="elo-ticks">
+        <span>400</span>
+        <span>1200</span>
+        <span>2000</span>
+        <span>Max</span>
+      </div>
     </div>
 
     <div class="grid-2">

@@ -13,6 +13,7 @@
     moveClassify: true,
     turbo: false,
     soundAlert: true,
+    elo: 3200,
     side: 'auto',
     multiPv: 1,
     depth: 16,
@@ -95,7 +96,8 @@
       prev.multiPv !== next.multiPv ||
       prev.side !== next.side ||
       prev.turbo !== next.turbo ||
-      prev.threatArrow !== next.threatArrow;
+      prev.threatArrow !== next.threatArrow ||
+      prev.elo !== next.elo;
     const openingChanged =
       prev.whiteOpening !== next.whiteOpening ||
       prev.blackOpening !== next.blackOpening;
@@ -1076,6 +1078,7 @@
       currentPlayerSide,
       lastTurn,
       settings.style,
+      settings.elo,
       settings.multiPv,
       settings.depth,
       activeOpeningId,
@@ -1159,7 +1162,9 @@
       classifyBox.className = 'classify-pill';
     }
 
-    hudShadow.getElementById('modeTag').textContent = settings.style === 'gm' ? 'GM Style' : 'Pure Engine';
+    const eloVal = Number(settings.elo) || 3200;
+    const styleLabel = settings.style === 'gm' ? 'GM Style' : 'Pure Engine';
+    hudShadow.getElementById('modeTag').textContent = eloVal >= 3200 ? styleLabel : `Elo ${eloVal}`;
     const topDepth = currentLines[0]?.depth || settings.depth;
     hudShadow.getElementById('depthTag').textContent = `d${topDepth}`;
     const sideText = currentPlayerSide === 'w' ? 'White' : 'Black';
@@ -1671,6 +1676,7 @@
         style: settings.style,
         turbo: settings.turbo,
         threatArrow: settings.threatArrow,
+        elo: settings.elo,
         cloudBook: bookConfig.cloudBook,
         polyglotMode: bookConfig.polyglotMode,
         activeBookId: bookConfig.activeBookId,

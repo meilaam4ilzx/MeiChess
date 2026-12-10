@@ -12,9 +12,13 @@ let currentSearchMultiPv = 1;
 let currentTargetDepth = 16;
 let currentTurbo = false;
 let currentThreatEnabled = true;
+let currentElo = 3200; // 3200 = Max (Full Stockfish 19), 400..3100 = Elo-calibrated
 let lastEmittedDepth = 0;
 let configuredMultiPv = null;
 let configuredHash = null;
+let configuredLimitStrength = null;
+let configuredUciElo = null;
+let configuredSkillLevel = null;
 let searchWatchdog = null;
 let latestRequestedFen = '';
 const pvMap = new Map();
@@ -130,6 +134,9 @@ function initWorker() {
   stopSent = false;
   configuredMultiPv = null;
   configuredHash = null;
+  configuredLimitStrength = null;
+  configuredUciElo = null;
+  configuredSkillLevel = null;
 
   notifyStatus('loading', 'Loading engine...');
   worker = new Worker(chrome.runtime.getURL('stockfish/stockfish-19-lite-single.js'));
@@ -252,24 +259,89 @@ function rankLines(rawLines) {
   return candidates.map((item, idx) => ({ ...item, rank: idx + 1 }));
 }
 
-function startSearch({ fen, multiPv = 1, depth = 16, style = 'gm', turbo = false, threatArrow = true }) {
+/**
+ * Deterministic Boltzmann Softmax move picker for Elo 400..1300 (below Stockfish's native
+ * UCI_Elo minimum of 1320). Keyed strictly by (fen, elo) so arrows never flicker on ticks.
+ */
+function pickEloCalibratedLines(rawLines, elo, fen) {
+  if (!rawLines || rawLines.length <= 1 || elo >= 1320) return rawLines;
+
+  // Map elo 400..1300 -> Win% softmax temperature 16.0 -> 2.4
+  const clamped = Math.max(400, Math.min(1300, elo));
+  const tNorm = (clamped - 400) / (1300 - 400);
+  const temperature = 16.0 - tNorm * 13.6;
+
+  // Filter out instant self-mates (-M1..-M2) if safer moves exist (makes ~450 Elo feel natural, not random)
+  const nonInstantMate = rawLines.filter((l) => !(l.scoreType === 'mate' && l.scoreVal < 0 && l.scoreVal >= -2));
+  const pool = nonInstantMate.length > 0 ? nonInstantMate : rawLines;
+
+  const winPcts = pool.map((l) => scoreToWinPct(l.scoreType, l.scoreVal));
+  const maxWin = Math.max(...winPcts);
+  const weights = winPcts.map((w) => Math.exp((w - maxWin) / temperature));
+  const totalWeight = weights.reduce((a, b) => a + b, 0);
+
+  let chosenIdx = 0;
+  if (totalWeight > 0) {
+    const seed = stableHash32(`${fen}:${clamped}`);
+    let r = ((seed % 100000) / 100000) * totalWeight;
+    for (let i = 0; i < weights.length; i++) {
+      r -= weights[i];
+      if (r <= 0) {
+        chosenIdx = i;
+        break;
+      }
+    }
+  }
+
+  const chosen = pool[chosenIdx];
+  const rest = rawLines.filter((l) => l.uci !== chosen.uci);
+  return [chosen, ...rest].map((item, idx) => ({ ...item, rank: idx + 1 }));
+}
+
+function startSearch({
+  fen,
+  multiPv = 1,
+  depth = 16,
+  style = 'gm',
+  turbo = false,
+  threatArrow = true,
+  elo = 3200,
+}) {
   if (!worker || !ready) return;
   searching = true;
   stopSent = false;
   currentFen = fen;
   currentStyle = style;
-  currentTargetDepth = depth;
+  currentElo = Math.max(400, Math.min(3200, Number(elo) || 3200));
   currentTurbo = Boolean(turbo);
   currentThreatEnabled = Boolean(threatArrow);
   lastEmittedDepth = 0;
   pvMap.clear();
 
-  const searchMultiPv = style === 'gm' ? Math.max(3, multiPv) : multiPv;
+  const isMax = currentElo >= 3200;
+  const isSubNative = currentElo < 1320;
+
+  const effectiveDepth = isMax
+    ? depth
+    : isSubNative
+      ? 5
+      : Math.min(depth, currentElo < 1700 ? 8 : currentElo < 2300 ? 11 : 14);
+  currentTargetDepth = effectiveDepth;
+
+  const searchMultiPv = isMax
+    ? (style === 'gm' ? Math.max(3, multiPv) : multiPv)
+    : isSubNative
+      ? Math.max(10, multiPv)
+      : Math.max(3, multiPv);
   currentSearchMultiPv = searchMultiPv;
 
   const targetHash = currentTurbo ? 128 : 32;
-  const baseTime = depth >= 20 ? 5500 : depth >= 16 ? 3000 : 1500;
-  const moveTime = currentTurbo ? Math.round(baseTime * 1.5) : baseTime;
+  const baseTime = effectiveDepth >= 20 ? 5500 : effectiveDepth >= 16 ? 3000 : isSubNative ? 400 : 1200;
+  const moveTime = isMax && currentTurbo ? Math.round(baseTime * 1.5) : baseTime;
+
+  const wantLimit = !isMax;
+  const wantUciElo = wantLimit ? Math.max(1320, Math.min(3190, currentElo)) : 3190;
+  const wantSkill = isSubNative ? 0 : 20;
 
   clearWatchdog();
   searchWatchdog = setTimeout(() => {
@@ -281,6 +353,7 @@ function startSearch({ fen, multiPv = 1, depth = 16, style = 'gm', turbo = false
         style: currentStyle,
         turbo: currentTurbo,
         threatArrow: currentThreatEnabled,
+        elo: currentElo,
       };
       initWorker();
     }
@@ -290,18 +363,29 @@ function startSearch({ fen, multiPv = 1, depth = 16, style = 'gm', turbo = false
     configuredHash = targetHash;
     worker.postMessage(`setoption name Hash value ${targetHash}`);
   }
+  if (configuredSkillLevel !== wantSkill) {
+    configuredSkillLevel = wantSkill;
+    worker.postMessage(`setoption name Skill Level value ${wantSkill}`);
+  }
+  if (configuredLimitStrength !== wantLimit) {
+    configuredLimitStrength = wantLimit;
+    worker.postMessage(`setoption name UCI_LimitStrength value ${wantLimit ? 'true' : 'false'}`);
+  }
+  if (wantLimit && configuredUciElo !== wantUciElo) {
+    configuredUciElo = wantUciElo;
+    worker.postMessage(`setoption name UCI_Elo value ${wantUciElo}`);
+  }
   if (configuredMultiPv !== searchMultiPv) {
     configuredMultiPv = searchMultiPv;
     worker.postMessage(`setoption name MultiPV value ${searchMultiPv}`);
   }
   worker.postMessage(`position fen ${fen}`);
-  worker.postMessage(`go depth ${depth} movetime ${moveTime}`);
+  worker.postMessage(`go depth ${effectiveDepth} movetime ${moveTime}`);
 }
 
-function emitUpdate(isFinal = false) {
+function emitUpdate(isFinal = false, bestMoveUci = '') {
   if (!pvMap.size) return;
   const rawSorted = Array.from(pvMap.values()).sort((a, b) => a.rank - b.rank);
-  const lines = rankLines(rawSorted);
   const topRaw = rawSorted[0];
   if (topRaw && currentFen) {
     if (baselineScoreByFen.size >= MAX_BASELINE_CACHE) {
@@ -312,6 +396,27 @@ function emitUpdate(isFinal = false) {
       scoreVal: topRaw.scoreVal,
       cp: scoreToCp(topRaw.scoreType, topRaw.scoreVal),
     });
+  }
+
+  let lines;
+  if (currentElo >= 3200) {
+    lines = rankLines(rawSorted);
+  } else if (currentElo < 1320) {
+    lines = pickEloCalibratedLines(rawSorted, currentElo, currentFen);
+  } else if (bestMoveUci && bestMoveUci !== '(none)') {
+    // Stockfish UCI_LimitStrength emits the calibrated move in `bestmove`; promote it to #1.
+    const existing = rawSorted.find((l) => l.uci === bestMoveUci);
+    const chosen = existing || {
+      rank: 1,
+      depth: topRaw?.depth || currentTargetDepth,
+      uci: bestMoveUci,
+      scoreType: topRaw?.scoreType || 'cp',
+      scoreVal: topRaw?.scoreVal || 0,
+    };
+    const rest = rawSorted.filter((l) => l.uci !== bestMoveUci);
+    lines = [chosen, ...rest].map((item, idx) => ({ ...item, rank: idx + 1 }));
+  } else {
+    lines = rawSorted;
   }
 
   sendToBackground({
@@ -342,8 +447,9 @@ function handleLine(line) {
   }
   if (line.startsWith('bestmove ')) {
     clearWatchdog();
+    const bm = line.split(/\s+/)[1] || '';
     if (!stopSent && pvMap.size > 0) {
-      emitUpdate(true);
+      emitUpdate(true, bm);
     }
     if (!stopSent && currentThreatEnabled && currentFen === latestRequestedFen) {
       enqueueThreatProbe(currentFen);
@@ -393,8 +499,9 @@ function handleLine(line) {
       scoreVal,
     });
 
+    // Only emit early progressive depths at Max strength; Elo-limited modes emit once `bestmove` settles.
     const minEmitDepth = Math.min(9, currentTargetDepth);
-    if (depth >= minEmitDepth && multipv >= currentSearchMultiPv && depth > lastEmittedDepth) {
+    if (currentElo >= 3200 && depth >= minEmitDepth && multipv >= currentSearchMultiPv && depth > lastEmittedDepth) {
       lastEmittedDepth = depth;
       emitUpdate(depth >= currentTargetDepth);
     }
