@@ -279,16 +279,26 @@
     </div>
 
     <div class="card">
-      <div class="card-title">Import Polyglot Opening Book (.bin)</div>
+      <div class="card-title">Import Polyglot (.bin) or PGN (.pgn) Book</div>
       <div class="card-desc">
-        Load any standard Polyglot <code>.bin</code> opening or gambit book directly in your browser. Files stay 100% local in IndexedDB. When Auto Opening is active, loaded <code>.bin</code> books take top priority before built-in theory and Stockfish takes over when book lines end.
+        Load any Polyglot <code>.bin</code> file or standard <code>.pgn</code> study/repertoire directly in your browser. PGN files (including multi-game files and nested variations) are automatically compiled into fast Polyglot binary format in IndexedDB.
       </div>
       <div class="dropzone" id="dropzone">
-        <div class="drop-main">Click to choose a <code>.bin</code> file or drop it here</div>
-        <div class="drop-sub">Standard 16-byte sorted Polyglot format (up to hundreds of MB via unlimitedStorage)</div>
-        <input type="file" id="fileInput" accept=".bin" style="display:none" />
+        <div class="drop-main">Click to choose a <code>.bin</code> or <code>.pgn</code> file, or drop it here</div>
+        <div class="drop-sub">Polyglot 16-byte binary or PGN with variations (stored locally with unlimitedStorage)</div>
+        <input type="file" id="fileInput" accept=".bin,.pgn" style="display:none" />
       </div>
       <div class="status-msg" id="statusMsg"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Or Paste PGN Repertoire Directly</div>
+      <div class="card-desc">Paste PGN moves or a Lichess study export to compile it into a custom opening book.</div>
+      <div class="fen-row">
+        <input class="fen-input" id="pgnNameInput" placeholder="Book name (e.g. Custom Gambits)" value="Custom PGN Book" />
+        <button class="btn primary" id="importPgnBtn">Compile &amp; Use</button>
+      </div>
+      <textarea id="pgnTextarea" rows="4" style="width:100%;background:#191816;color:#edeae4;border:1px solid #33302b;border-radius:4px;padding:8px 10px;font-family:ui-monospace,SFMono-Regular,monospace;font-size:11.5px;resize:vertical;outline:none;" placeholder="1. e4 e5 (1... c6 2. d4 d5 3. Nc3 dxe4 4. Nxe4 Nf6 5. Ng5) 2. f4 exf4 *"></textarea>
     </div>
 
     <div class="card">
@@ -324,6 +334,7 @@
     </div>
   </div>
 
+  <script src="vendor/chess.js"></script>
   <script src="polyglot.js"></script>
   <script src="book-storage.js"></script>
   <script src="books.js"></script>

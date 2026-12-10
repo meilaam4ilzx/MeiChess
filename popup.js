@@ -3,6 +3,10 @@
 const defaults = {
   enabled: true,
   showHud: true,
+  threatArrow: true,
+  moveClassify: true,
+  turbo: false,
+  soundAlert: true,
   side: 'auto',
   multiPv: 1,
   style: 'gm',
@@ -20,8 +24,7 @@ const defaultBookConfig = {
 let state = { ...defaults };
 let bookConfig = { ...defaultBookConfig };
 
-const enabledEl = document.getElementById('enabled');
-const showHudEl = document.getElementById('showHud');
+const checkboxKeys = ['enabled', 'showHud', 'threatArrow', 'moveClassify', 'turbo', 'soundAlert'];
 const whiteOpeningEl = document.getElementById('whiteOpening');
 const blackOpeningEl = document.getElementById('blackOpening');
 const cloudBookEl = document.getElementById('cloudBook');
@@ -84,7 +87,7 @@ async function refreshBinStatus() {
       binStatusEl.classList.add('has-book');
     } else {
       binStatusEl.textContent = books.length ? `${books.length} saved` : 'None';
-      binStatusEl.title = books.length ? 'No active .bin selected' : 'Click to upload a Polyglot .bin book';
+      binStatusEl.title = books.length ? 'No active book selected' : 'Click to upload .bin or .pgn book';
       binStatusEl.classList.remove('has-book');
     }
   } catch {
@@ -98,8 +101,10 @@ chrome.storage.local.get(['sfSettings', 'sfBookConfig'], (res) => {
   state = { ...defaults, ...(res.sfSettings || {}) };
   bookConfig = { ...defaultBookConfig, ...(res.sfBookConfig || {}) };
 
-  enabledEl.checked = state.enabled;
-  showHudEl.checked = state.showHud;
+  for (const key of checkboxKeys) {
+    const el = document.getElementById(key);
+    if (el) el.checked = Boolean(state[key]);
+  }
   whiteOpeningEl.value = state.whiteOpening || 'auto';
   blackOpeningEl.value = state.blackOpening || 'auto';
   cloudBookEl.value = bookConfig.cloudBook || 'off';
@@ -111,15 +116,15 @@ chrome.storage.local.get(['sfSettings', 'sfBookConfig'], (res) => {
   refreshBinStatus();
 });
 
-enabledEl.addEventListener('change', () => {
-  state.enabled = enabledEl.checked;
-  save();
-});
-
-showHudEl.addEventListener('change', () => {
-  state.showHud = showHudEl.checked;
-  save();
-});
+for (const key of checkboxKeys) {
+  const el = document.getElementById(key);
+  if (el) {
+    el.addEventListener('change', () => {
+      state[key] = el.checked;
+      save();
+    });
+  }
+}
 
 whiteOpeningEl.addEventListener('change', () => {
   state.whiteOpening = whiteOpeningEl.value;

@@ -74,35 +74,38 @@
       gap: 11px;
     }
 
-    .toggle-list {
+    .toggle-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 6px;
-      padding: 2px 11px;
+      padding: 2px 10px;
+      column-gap: 12px;
     }
 
     .toggle-item {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 7px 0;
+      padding: 6px 0;
       cursor: pointer;
     }
 
-    .toggle-item + .toggle-item {
+    .toggle-item:nth-child(n+3) {
       border-top: 1px solid var(--border);
     }
 
     .toggle-label {
-      font-size: 12px;
+      font-size: 11px;
       font-weight: 500;
       color: var(--text);
     }
 
     .switch {
       position: relative;
-      width: 30px;
-      height: 16px;
+      width: 26px;
+      height: 14px;
       flex-shrink: 0;
     }
 
@@ -123,8 +126,8 @@
     .track::before {
       content: '';
       position: absolute;
-      width: 12px;
-      height: 12px;
+      width: 10px;
+      height: 10px;
       left: 2px;
       top: 2px;
       background: #dedad2;
@@ -138,7 +141,7 @@
 
     .switch input:checked + .track::before {
       background: #ffffff;
-      transform: translateX(14px);
+      transform: translateX(12px);
     }
 
     .grid-2 {
@@ -302,20 +305,30 @@
   </div>
 
   <div class="main">
-    <div class="toggle-list">
+    <div class="toggle-grid">
       <label class="toggle-item">
-        <span class="toggle-label">Board Arrows</span>
-        <span class="switch">
-          <input type="checkbox" id="enabled" checked />
-          <span class="track"></span>
-        </span>
+        <span class="toggle-label">Arrows</span>
+        <span class="switch"><input type="checkbox" id="enabled" checked /><span class="track"></span></span>
       </label>
       <label class="toggle-item">
         <span class="toggle-label">Floating HUD</span>
-        <span class="switch">
-          <input type="checkbox" id="showHud" checked />
-          <span class="track"></span>
-        </span>
+        <span class="switch"><input type="checkbox" id="showHud" checked /><span class="track"></span></span>
+      </label>
+      <label class="toggle-item">
+        <span class="toggle-label">Threat Arrow</span>
+        <span class="switch"><input type="checkbox" id="threatArrow" checked /><span class="track"></span></span>
+      </label>
+      <label class="toggle-item">
+        <span class="toggle-label">Move Rating</span>
+        <span class="switch"><input type="checkbox" id="moveClassify" checked /><span class="track"></span></span>
+      </label>
+      <label class="toggle-item">
+        <span class="toggle-label">Turbo 128MB</span>
+        <span class="switch"><input type="checkbox" id="turbo" /><span class="track"></span></span>
+      </label>
+      <label class="toggle-item">
+        <span class="toggle-label">Sound Alert</span>
+        <span class="switch"><input type="checkbox" id="soundAlert" checked /><span class="track"></span></span>
       </label>
     </div>
 
@@ -389,9 +402,9 @@
       </div>
 
       <div>
-        <span class="field-label">Polyglot (.bin)</span>
+        <span class="field-label">Book (.bin / .pgn)</span>
         <button class="book-btn" id="manageBooksBtn" type="button">
-          <span>Manage .bin</span>
+          <span>Open Books</span>
           <span class="book-badge" id="binStatus">None</span>
         </button>
       </div>

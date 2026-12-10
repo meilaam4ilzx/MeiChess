@@ -4497,3 +4497,25 @@ window.SF_OPENING_BOOK = {
     }
   }
 };
+window.SF_TRAP_NOTES = {
+  "rnbqkb1r/pp2pppp/2p2n2/8/3PN3/8/PPP2PPP/R1BQKBNR w": "Alien Gambit: Ng5! aims straight at f7 to sacrifice on f7 next turn",
+  "rnbqkb1r/pp2ppp1/2p2n1p/6N1/3P4/8/PPP2PPP/R1BQKBNR w": "Alien Sacrifice: Nxf7! drags the king out for Bc4 & Qh5/Qg4 attacks",
+  "r1bqkb1r/pppp1ppp/2n2n2/4p1N1/2B1P3/8/PPPP1PPP/RNBQK2R b": "Fried Liver threat: Ng5 & Bc4 double-attack f7 — play d5 or Nxf7 sac",
+  "r1bqkb1r/ppp2ppp/2n5/3np1N1/2B5/8/PPPP1PPP/RNBQK2R w": "Fried Liver Attack: Nxf7! lures Kxf7 into Qf3+ pinning Nd5",
+  "r1bqk1nr/pppp1ppp/2n5/2b1p3/1PB1P3/5N2/P1PP1PPP/RNBQK2R b": "Evans Gambit: sacrifices the b-pawn to gain tempo for c3, d4, and Qb3",
+  "rnbqkb1r/pppp1ppp/5n2/4p3/4PP2/2N5/PPPP2PP/R1BQKBNR b": "Vienna Gambit: attacks e5 — if exf4, push e5! chasing Nf6 awkwardly",
+  "rnbqkbnr/pppp1ppp/8/8/4Pp2/5N2/PPPP2PP/RNBQKB1R b": "King's Gambit Accepted: control e5 & d4 quickly and castle onto the f-file",
+  "rnbqkbnr/pppp1p1p/8/8/2B1Ppp1/5N2/PPPP2PP/RNBQK2R w": "Muzio Gambit chance: castle O-O! leaving f3 knight to open the f-file",
+  "rnbqkbnr/pppp1ppp/8/8/2B1P3/8/Pp3PPP/RNBQK1NR w": "Danish Double Gambit: Bxb2 gives both bishops raking toward f7 and g7",
+  "r1bqkb1r/pppp1ppp/2n2n2/4p3/4P3/2N2N2/PPPP1PPP/R1BQKB1R w": "Halloween Gambit setup: Nxe5! sacrifices a piece for crushing e4–d4 center",
+  "r1bqkb1r/pppp1ppp/5n2/4n3/4P3/2N5/PPPP1PPP/R1BQKB1R w": "Halloween Drive: d4 then e5 knocks both Black knights offside",
+  "rnbqkb1r/ppp1pppp/5n2/8/3Pp3/2N5/PPP2PPP/R1BQKBNR w": "Blackmar-Diemer Gambit: f3 opens the f-file for rapid Nxf3, Bg5/Bc4 attack",
+  "r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w": "Jerome Gambit chance: Bxf7+! & Nxe5+ rips the king into open play",
+  "rnbqkb1r/pppp1ppp/5n2/4N3/4P3/8/PPPP1PPP/RNBQKB1R b": "Stafford Gambit: Nc6! sacrifices a pawn for Bc5, Ng4 & Qh4 threats on f2",
+  "r1bqkb1r/ppp2ppp/2p2n2/8/4P3/8/PPPP1PPP/RNBQKB1R w": "Stafford Trap: target f2/e4 — watch for Bc5, Nxe4, Qd4, or Bg4 pins",
+  "r1bqkbnr/pppp1ppp/2n5/4P3/8/5N2/PPP1PPPP/RNBQKB1R b": "Englund Trap: Qe7! eyes e5; after Bf4 Qb4+! forks king, b2, and bishop",
+  "r1b1kbnr/ppppqppp/2n5/4P3/5B2/5N2/PPP1PPPP/RN1QKB1R b": "Englund Queen Fork: Qb4+! wins Bf4 or grabs Qxb2 threatening Qxa1/Qc1#",
+  "r1bqkbnr/pppp2pp/2n5/4pp2/2B1P3/5N2/PPPP1PPP/RNBQK2R w": "Rousseau Gambit: if White takes exf5, push e4! chasing f3 and targeting f2",
+  "rnbqkbnr/ppp2ppp/8/3pP3/2P5/8/PP2PPPP/RNBQKBNR b": "Albin Countergambit: push d4! cramping White — watch for Lasker Trap Bb4+",
+  "rnbqk1nr/ppp2ppp/8/4P3/1bPp4/4P3/PP1B1PPP/RN1QKBNR b": "Lasker Trap! Play dxe3 — if Bxb4, exf2+ Ke2 fxg1=N+ wins the queen"
+};

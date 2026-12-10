@@ -65,6 +65,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       multiPv: msg.multiPv,
       depth: msg.depth,
       style: msg.style || 'gm',
+      turbo: Boolean(msg.turbo),
+      threatArrow: msg.threatArrow !== false,
       cloudBook: msg.cloudBook || 'off',
       polyglotMode: msg.polyglotMode || 'best',
       activeBookId: msg.activeBookId || null,
@@ -97,6 +99,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return false;
   }
 
+  if (msg.type === 'CLASSIFY_MOVE') {
+    if (sender.tab?.id) {
+      lastTabId = sender.tab.id;
+      chrome.storage.session?.set({ lastTabId }).catch(() => {});
+    }
+    ensureOffscreen()
+      .then(() => dispatchToOffscreen({ ...msg, target: 'offscreen' }))
+      .catch(() => {});
+    return false;
+  }
+
   if (msg.type === 'BOOKS_UPDATED') {
     chrome.runtime.getContexts({
       contextTypes: ['OFFSCREEN_DOCUMENT'],
@@ -115,7 +128,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return false;
   }
 
-  if (msg.target === 'background' && (msg.type === 'COACH_UPDATE' || msg.type === 'ENGINE_STATUS' || msg.type === 'BOOK_RESULT')) {
+  if (msg.target === 'background' && (
+    msg.type === 'COACH_UPDATE' ||
+    msg.type === 'ENGINE_STATUS' ||
+    msg.type === 'BOOK_RESULT' ||
+    msg.type === 'THREAT_UPDATE' ||
+    msg.type === 'MOVE_CLASSIFIED'
+  )) {
     resolveTabId().then((tabId) => {
       if (tabId !== null) {
         chrome.tabs.sendMessage(tabId, msg).catch(() => {});

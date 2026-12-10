@@ -350,7 +350,190 @@
     }));
   }
 
-  const api = { hashFen: (fen) => hashFen(fen).key, lookup };
+  const PROMO_ENCODE = { n: 1, b: 2, r: 3, q: 4 };
+
+  function encodeMove(moveObj) {
+    const fromFile = FILES.indexOf(moveObj.from[0]);
+    const fromRow = Number(moveObj.from[1]) - 1;
+    let toSquare = moveObj.to;
+
+    // Normalize castling to Polyglot king->rook convention before encoding.
+    if (moveObj.piece === "k") {
+      if (moveObj.from === "e1" && moveObj.to === "g1") toSquare = "h1";
+      else if (moveObj.from === "e1" && moveObj.to === "c1") toSquare = "a1";
+      else if (moveObj.from === "e8" && moveObj.to === "g8") toSquare = "h8";
+      else if (moveObj.from === "e8" && moveObj.to === "c8") toSquare = "a8";
+    }
+
+    const toFile = FILES.indexOf(toSquare[0]);
+    const toRow = Number(toSquare[1]) - 1;
+    const promo = moveObj.promotion ? (PROMO_ENCODE[moveObj.promotion] || 0) : 0;
+
+    return toFile | (toRow << 3) | (fromFile << 6) | (fromRow << 9) | (promo << 12);
+  }
+
+  function tokenizePgnBody(body) {
+    const tokens = [];
+    let i = 0;
+    const len = body.length;
+
+    while (i < len) {
+      const ch = body[i];
+      if (ch === " " || ch === "\t" || ch === "\r" || ch === "\n") {
+        i++;
+      } else if (ch === "{") {
+        const end = body.indexOf("}", i + 1);
+        i = end === -1 ? len : end + 1;
+      } else if (ch === ";") {
+        const end = body.indexOf("\n", i + 1);
+        i = end === -1 ? len : end + 1;
+      } else if (ch === "(" || ch === ")") {
+        tokens.push(ch);
+        i++;
+      } else {
+        let j = i;
+        while (j < len && !/[\s{}();]/.test(body[j])) j++;
+        tokens.push(body.slice(i, j));
+        i = j;
+      }
+    }
+    return tokens;
+  }
+
+  function splitPgnGames(pgnText) {
+    const lines = String(pgnText || "").split(/\r?\n/);
+    const games = [];
+    let cur = { startFen: null, bodyLines: [] };
+    let seenMoves = false;
+
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      const tagMatch = line.match(/^\[([A-Za-z0-9_]+)\s+"(.*)"\]$/);
+      if (tagMatch) {
+        if (seenMoves) {
+          games.push(cur);
+          cur = { startFen: null, bodyLines: [] };
+          seenMoves = false;
+        }
+        if (tagMatch[1].toUpperCase() === "FEN") {
+          cur.startFen = tagMatch[2];
+        }
+      } else if (line) {
+        seenMoves = true;
+        cur.bodyLines.push(rawLine);
+      }
+    }
+    if (seenMoves) games.push(cur);
+    return games;
+  }
+
+  /**
+   * Compiles PGN text (multi-game + recursive variations + [FEN]) into a sorted
+   * Polyglot .bin ArrayBuffer so custom PGNs use the exact same fast lookup path.
+   */
+  function compilePgnToPolyglot(pgnText, ChessCtor) {
+    const Ctor = ChessCtor || globalThis.Chess;
+    if (!Ctor) throw new Error("Chess rules parser unavailable.");
+
+    const games = splitPgnGames(pgnText);
+    if (!games.length) throw new Error("No moves found in PGN.");
+
+    const weights = new Map();
+    let parsedMoves = 0;
+
+    function recordMove(fenBefore, moveObj, weightGain) {
+      const key = hashFen(fenBefore).key;
+      const moveInt = encodeMove(moveObj);
+      const mapKey = `${key.toString(16)}_${moveInt}`;
+      const prev = weights.get(mapKey);
+      if (prev) {
+        prev.weight = Math.min(65535, prev.weight + weightGain);
+      } else {
+        weights.set(mapKey, { key, move: moveInt, weight: weightGain });
+      }
+      parsedMoves++;
+    }
+
+    for (const g of games) {
+      let chess;
+      try {
+        chess = g.startFen ? new Ctor(g.startFen) : new Ctor();
+      } catch {
+        continue;
+      }
+
+      const tokens = tokenizePgnBody(g.bodyLines.join("\n"));
+      const stack = [];
+      let prevFen = null;
+
+      for (const rawTok of tokens) {
+        if (rawTok === "(") {
+          stack.push({ fen: chess.fen(), prevFen });
+          if (prevFen) {
+            try { chess = new Ctor(prevFen); } catch {}
+          }
+          continue;
+        }
+        if (rawTok === ")") {
+          const saved = stack.pop();
+          if (saved) {
+            try { chess = new Ctor(saved.fen); } catch {}
+            prevFen = saved.prevFen;
+          }
+          continue;
+        }
+
+        // Skip move numbers ("1.", "12...", "$1", results "1-0", "0-1", "1/2-1/2", "*")
+        if (/^\d+\.+$/.test(rawTok) || rawTok.startsWith("$") || /^(1-0|0-1|1\/2-1\/2|\*)$/.test(rawTok)) {
+          continue;
+        }
+
+        const sanClean = rawTok.replace(/[?!]+$/g, "");
+        if (!sanClean) continue;
+
+        const fenBefore = chess.fen();
+        let moveObj = null;
+        try {
+          moveObj = chess.move(sanClean, { strict: false });
+        } catch {
+          moveObj = null;
+        }
+
+        if (moveObj) {
+          prevFen = fenBefore;
+          recordMove(fenBefore, moveObj, stack.length === 0 ? 10 : 4);
+        }
+      }
+    }
+
+    if (!weights.size || parsedMoves === 0) {
+      throw new Error("Could not parse any valid chess moves from PGN.");
+    }
+
+    const sorted = Array.from(weights.values()).sort((a, b) => {
+      if (a.key < b.key) return -1;
+      if (a.key > b.key) return 1;
+      return b.weight - a.weight;
+    });
+
+    const buffer = new ArrayBuffer(sorted.length * 16);
+    const view = new DataView(buffer);
+    for (let i = 0; i < sorted.length; i++) {
+      const e = sorted[i];
+      view.setBigUint64(i * 16, e.key, false);
+      view.setUint16(i * 16 + 8, e.move, false);
+      view.setUint16(i * 16 + 10, e.weight, false);
+      view.setUint32(i * 16 + 12, 0, false);
+    }
+
+    return { buffer, entriesCount: sorted.length, parsedMoves, gamesCount: games.length };
+  }
+
+  const api = {
+    hashFen: (fen) => hashFen(fen).key,
+    lookup,
+    compilePgnToPolyglot,
+  };
   if (typeof globalThis !== "undefined") globalThis.SF_POLYGLOT = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

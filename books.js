@@ -8,6 +8,9 @@ const modeGroup = document.getElementById('modeGroup');
 const fenInput = document.getElementById('fenInput');
 const lookupBtn = document.getElementById('lookupBtn');
 const testOut = document.getElementById('testOut');
+const pgnNameInput = document.getElementById('pgnNameInput');
+const pgnTextarea = document.getElementById('pgnTextarea');
+const importPgnBtn = document.getElementById('importPgnBtn');
 
 let bookConfig = {
   activeBookId: null,
@@ -96,15 +99,42 @@ async function renderBooks() {
   runLookupTest();
 }
 
+async function saveCompiledBuffer(name, buffer, entriesCount, note = '') {
+  const id = `pg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  await globalThis.SF_BOOK_STORE.saveBook({
+    id,
+    name,
+    buffer,
+    entriesCount,
+  });
+  bookConfig.activeBookId = id;
+  await saveConfig();
+  setStatus(`Imported "${name}" (${entriesCount.toLocaleString()} entries${note}) and set as active.`, 'ok');
+  await renderBooks();
+}
+
 async function importFile(file) {
   if (!file) return;
-  if (!file.name.toLowerCase().endsWith('.bin')) {
-    setStatus('Please choose a valid Polyglot .bin file.', 'err');
+  const lower = file.name.toLowerCase();
+  if (!lower.endsWith('.bin') && !lower.endsWith('.pgn')) {
+    setStatus('Please choose a valid .bin (Polyglot) or .pgn file.', 'err');
     return;
   }
 
   setStatus(`Reading ${file.name}...`);
   try {
+    if (lower.endsWith('.pgn')) {
+      const pgnText = await file.text();
+      const compiled = globalThis.SF_POLYGLOT.compilePgnToPolyglot(pgnText, globalThis.Chess);
+      await saveCompiledBuffer(
+        file.name,
+        compiled.buffer,
+        compiled.entriesCount,
+        ` from ${compiled.parsedMoves} moves`
+      );
+      return;
+    }
+
     const buffer = await file.arrayBuffer();
     if (!buffer.byteLength || buffer.byteLength % 16 !== 0) {
       setStatus(`Invalid Polyglot format: size (${buffer.byteLength} bytes) is not a multiple of 16 bytes.`, 'err');
@@ -112,20 +142,26 @@ async function importFile(file) {
     }
 
     const entriesCount = buffer.byteLength / 16;
-    const id = `pg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-    await globalThis.SF_BOOK_STORE.saveBook({
-      id,
-      name: file.name,
-      buffer,
-      entriesCount,
-    });
-
-    bookConfig.activeBookId = id;
-    await saveConfig();
-    setStatus(`Imported "${file.name}" (${entriesCount.toLocaleString()} positions/entries) and set as active.`, 'ok');
-    await renderBooks();
+    await saveCompiledBuffer(file.name, buffer, entriesCount);
   } catch (err) {
     setStatus(`Failed to import file: ${err?.message || err}`, 'err');
+  }
+}
+
+async function importPastedPgn() {
+  const text = (pgnTextarea.value || '').trim();
+  if (!text) {
+    setStatus('Paste a PGN repertoire first.', 'err');
+    return;
+  }
+  const rawName = (pgnNameInput.value || '').trim() || 'Custom PGN Book';
+  const name = rawName.toLowerCase().endsWith('.pgn') ? rawName : `${rawName}.pgn`;
+  setStatus(`Compiling ${name}...`);
+  try {
+    const compiled = globalThis.SF_POLYGLOT.compilePgnToPolyglot(text, globalThis.Chess);
+    await saveCompiledBuffer(name, compiled.buffer, compiled.entriesCount, ` from ${compiled.parsedMoves} moves`);
+  } catch (err) {
+    setStatus(`PGN compile failed: ${err?.message || err}`, 'err');
   }
 }
 
@@ -185,6 +221,7 @@ modeGroup.querySelectorAll('.seg-btn').forEach((btn) => {
 });
 
 lookupBtn.addEventListener('click', runLookupTest);
+importPgnBtn.addEventListener('click', importPastedPgn);
 document.querySelectorAll('.preset-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
     fenInput.value = btn.dataset.fen;

@@ -1,4 +1,5 @@
-// Runs Stockfish 19 WASM inside a dedicated Web Worker under the extension's offscreen page.
+// Runs Stockfish 19 WASM inside Web Workers + handles Polyglot (.bin / .pgn), Lichess Explorer,
+// upgraded GM Style move ranking, Threat Arrow null-move probes, and Move Classification.
 
 let worker = null;
 let ready = false;
@@ -9,13 +10,30 @@ let currentFen = '';
 let currentStyle = 'gm';
 let currentSearchMultiPv = 1;
 let currentTargetDepth = 16;
+let currentTurbo = false;
+let currentThreatEnabled = true;
 let lastEmittedDepth = 0;
 let configuredMultiPv = null;
+let configuredHash = null;
 let searchWatchdog = null;
 let latestRequestedFen = '';
 const pvMap = new Map();
 
-// Polyglot .bin book in-memory cache + Lichess Explorer LRU cache
+// Dedicated lightweight second worker for Threat Arrow & Move Classification
+// so main player search is never interrupted or delayed.
+let auxWorker = null;
+let auxReady = false;
+let auxBusy = false;
+let auxStopSent = false;
+let auxCurrentTask = null;
+let auxQueuedTask = null;
+let auxWatchdog = null;
+let auxLatestScore = null;
+
+// Cache baseline eval of each analyzed player position so Threat Arrow measures real net danger
+const baselineScoreByFen = new Map();
+const MAX_BASELINE_CACHE = 80;
+
 let bookConfig = {
   activeBookId: null,
   polyglotMode: 'best',
@@ -26,13 +44,14 @@ let bookLoadPromise = null;
 const cloudCache = new Map();
 const MAX_CLOUD_CACHE = 300;
 
-// Natural GM-style tie-breaker squares when top moves are nearly equal (within 15 cp).
 const CENTRAL_SQUARES = new Set([
   'c3', 'd3', 'e3', 'f3',
   'c4', 'd4', 'e4', 'f4',
   'c5', 'd5', 'e5', 'f5',
   'c6', 'd6', 'e6', 'f6',
 ]);
+const WHITE_PRESSURE = new Set(['f7', 'g7', 'h7', 'e6', 'd6']);
+const BLACK_PRESSURE = new Set(['f2', 'g2', 'h2', 'e3', 'd3']);
 const EDGE_SQUARES = new Set(['a3', 'h3', 'a6', 'h6', 'a4', 'h4', 'a5', 'h5']);
 
 function clearWatchdog() {
@@ -42,13 +61,26 @@ function clearWatchdog() {
   }
 }
 
+function clearAuxWatchdog() {
+  if (auxWatchdog) {
+    clearTimeout(auxWatchdog);
+    auxWatchdog = null;
+  }
+}
+
+function sendToBackground(msg) {
+  chrome.runtime.sendMessage({ target: 'background', ...msg }).catch(() => {});
+}
+
 function notifyStatus(state, text) {
-  chrome.runtime.sendMessage({
-    target: 'background',
-    type: 'ENGINE_STATUS',
-    state,
-    text,
-  }).catch(() => {});
+  sendToBackground({ type: 'ENGINE_STATUS', state, text });
+}
+
+function scoreToCp(scoreType, scoreVal) {
+  if (scoreType === 'mate') {
+    return scoreVal > 0 ? 10000 - Math.min(99, Math.abs(scoreVal)) * 20 : -10000 + Math.min(99, Math.abs(scoreVal)) * 20;
+  }
+  return Number(scoreVal) || 0;
 }
 
 function initWorker() {
@@ -61,6 +93,7 @@ function initWorker() {
   searching = false;
   stopSent = false;
   configuredMultiPv = null;
+  configuredHash = null;
 
   notifyStatus('loading', 'Loading engine...');
   worker = new Worker(chrome.runtime.getURL('stockfish/stockfish-19-lite-single.js'));
@@ -77,19 +110,82 @@ function initWorker() {
   worker.postMessage('uci');
 }
 
-function gmNaturalBonus(uci) {
+function initAuxWorker() {
+  clearAuxWatchdog();
+  if (auxWorker) {
+    try { auxWorker.terminate(); } catch {}
+    auxWorker = null;
+  }
+  auxReady = false;
+  auxBusy = false;
+  auxStopSent = false;
+  auxCurrentTask = null;
+
+  auxWorker = new Worker(chrome.runtime.getURL('stockfish/stockfish-19-lite-single.js'));
+  auxWorker.onmessage = (e) => handleAuxLine(String(e.data || ''));
+  auxWorker.onerror = (err) => {
+    err?.preventDefault?.();
+    auxReady = false;
+    auxBusy = false;
+    auxStopSent = false;
+    auxCurrentTask = null;
+    clearAuxWatchdog();
+  };
+  auxWorker.postMessage('uci');
+}
+
+function countBoardPieces(boardArr) {
+  let cnt = 0;
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      if (boardArr[r][c]) cnt++;
+    }
+  }
+  return cnt;
+}
+
+/**
+ * Evaluates natural GM / aggressive attacking move preferences without ever overriding
+ * clear tactical advantages (> 18 cp gap).
+ */
+function gmNaturalBonus(uci, chess, pieceCount) {
   const from = uci.slice(0, 2);
   const to = uci.slice(2, 4);
+  const promo = uci.length > 4 ? uci[4] : undefined;
   let bonus = 0;
 
-  // Prefer castling and central development when evaluations are tied.
-  if ((from === 'e1' && (to === 'g1' || to === 'c1')) ||
-      (from === 'e8' && (to === 'g8' || to === 'c8'))) {
-    bonus += 12;
+  if (chess) {
+    try {
+      const targetPiece = chess.get(to);
+      const mover = chess.get(from);
+      const moveObj = chess.move({ from, to, promotion: promo });
+      if (moveObj) {
+        // Avoid trading Queens early while pieces remain active (preserves Gambit / attack pressure).
+        if (mover?.type === 'q' && targetPiece?.type === 'q' && pieceCount >= 20) {
+          bonus -= 12;
+        }
+        // Favor forcing checks and attacking the opponent's king zone.
+        if (chess.inCheck()) {
+          bonus += 8;
+        }
+        if ((mover?.color === 'w' && WHITE_PRESSURE.has(to)) ||
+            (mover?.color === 'b' && BLACK_PRESSURE.has(to))) {
+          bonus += 5;
+        }
+        if (moveObj.isKingsideCastle?.() || moveObj.isQueensideCastle?.()) {
+          bonus += 14;
+        }
+        chess.undo();
+      }
+    } catch {}
+  } else if ((from === 'e1' && (to === 'g1' || to === 'c1')) ||
+             (from === 'e8' && (to === 'g8' || to === 'c8'))) {
+    bonus += 14;
   }
+
   if (CENTRAL_SQUARES.has(to)) bonus += 6;
-  if (EDGE_SQUARES.has(to)) bonus -= 4;
-  if (from[1] === '1' || from[1] === '8') bonus += 3;
+  if (EDGE_SQUARES.has(to)) bonus -= 5;
+  if (from[1] === '1' || from[1] === '8') bonus += 4;
   return bonus;
 }
 
@@ -98,41 +194,66 @@ function rankLines(rawLines) {
   const top = rawLines[0];
   if (top.scoreType === 'mate') return rawLines;
 
+  let chess = null;
+  let pieceCount = 32;
+  if (globalThis.Chess && currentFen) {
+    try {
+      chess = new globalThis.Chess(currentFen);
+      pieceCount = countBoardPieces(chess.board());
+    } catch {
+      chess = null;
+    }
+  }
+
   const candidates = rawLines.map((line) => {
     if (line.scoreType === 'mate') return { ...line, gmScore: -10000 };
     const diffFromTop = top.scoreVal - line.scoreVal;
-    // Never override a move that's clearly stronger tactically (> 15 cp gap).
-    if (diffFromTop > 15) return { ...line, gmScore: line.scoreVal };
-    return { ...line, gmScore: line.scoreVal + gmNaturalBonus(line.uci) };
+    if (diffFromTop > 18) return { ...line, gmScore: line.scoreVal };
+    return { ...line, gmScore: line.scoreVal + gmNaturalBonus(line.uci, chess, pieceCount) };
   });
 
   candidates.sort((a, b) => b.gmScore - a.gmScore);
   return candidates.map((item, idx) => ({ ...item, rank: idx + 1 }));
 }
 
-function startSearch({ fen, multiPv = 1, depth = 16, style = 'gm' }) {
+function startSearch({ fen, multiPv = 1, depth = 16, style = 'gm', turbo = false, threatArrow = true }) {
   if (!worker || !ready) return;
   searching = true;
   stopSent = false;
   currentFen = fen;
   currentStyle = style;
   currentTargetDepth = depth;
+  currentTurbo = Boolean(turbo);
+  currentThreatEnabled = Boolean(threatArrow);
   lastEmittedDepth = 0;
   pvMap.clear();
 
   const searchMultiPv = style === 'gm' ? Math.max(3, multiPv) : multiPv;
   currentSearchMultiPv = searchMultiPv;
-  const moveTime = depth >= 20 ? 5500 : depth >= 16 ? 3000 : 1500;
 
-  // Guard against WASM hangs so the UI never stays stuck on "Thinking...".
+  const targetHash = currentTurbo ? 128 : 32;
+  const baseTime = depth >= 20 ? 5500 : depth >= 16 ? 3000 : 1500;
+  const moveTime = currentTurbo ? Math.round(baseTime * 1.5) : baseTime;
+
   clearWatchdog();
   searchWatchdog = setTimeout(() => {
     if (searching) {
-      queuedAnalyze = { fen: currentFen, multiPv, depth, style: currentStyle };
+      queuedAnalyze = {
+        fen: currentFen,
+        multiPv,
+        depth,
+        style: currentStyle,
+        turbo: currentTurbo,
+        threatArrow: currentThreatEnabled,
+      };
       initWorker();
     }
   }, moveTime + 3500);
 
+  if (configuredHash !== targetHash) {
+    configuredHash = targetHash;
+    worker.postMessage(`setoption name Hash value ${targetHash}`);
+  }
   if (configuredMultiPv !== searchMultiPv) {
     configuredMultiPv = searchMultiPv;
     worker.postMessage(`setoption name MultiPV value ${searchMultiPv}`);
@@ -145,18 +266,30 @@ function emitUpdate(isFinal = false) {
   if (!pvMap.size) return;
   const rawSorted = Array.from(pvMap.values()).sort((a, b) => a.rank - b.rank);
   const lines = rankLines(rawSorted);
-  chrome.runtime.sendMessage({
-    target: 'background',
+  const topRaw = rawSorted[0];
+  if (topRaw && currentFen) {
+    if (baselineScoreByFen.size >= MAX_BASELINE_CACHE) {
+      baselineScoreByFen.delete(baselineScoreByFen.keys().next().value);
+    }
+    baselineScoreByFen.set(currentFen, {
+      scoreType: topRaw.scoreType,
+      scoreVal: topRaw.scoreVal,
+      cp: scoreToCp(topRaw.scoreType, topRaw.scoreVal),
+    });
+  }
+
+  sendToBackground({
     type: 'COACH_UPDATE',
     fen: currentFen,
     lines,
     isFinal,
-  }).catch(() => {});
+  });
 }
 
 function handleLine(line) {
   if (line === 'uciok') {
     worker.postMessage('setoption name Hash value 32');
+    configuredHash = 32;
     worker.postMessage('setoption name Skill Level value 20');
     worker.postMessage('isready');
     return;
@@ -173,11 +306,13 @@ function handleLine(line) {
   }
   if (line.startsWith('bestmove ')) {
     clearWatchdog();
-    // Flush final settled lines if the search stopped before hitting currentSearchMultiPv (e.g., forced mate/single legal move).
     if (!stopSent && pvMap.size > 0) {
       emitUpdate(true);
     }
-    // Give single-threaded Asyncify WASM ample margin after `bestmove` to finish unwinding before starting the next search.
+    if (!stopSent && currentThreatEnabled && currentFen === latestRequestedFen) {
+      enqueueThreatProbe(currentFen);
+    }
+    // Give Asyncify WASM ample margin to unwind cleanly after `bestmove`.
     setTimeout(() => {
       searching = false;
       stopSent = false;
@@ -201,8 +336,7 @@ function handleLine(line) {
 
     const multipv = multiPvMatch ? Number(multiPvMatch[1]) : 1;
     const depth = depthMatch ? Number(depthMatch[1]) : 0;
-    const pvMoves = pvMatch[1].trim().split(/\s+/);
-    const firstMove = pvMoves[0];
+    const firstMove = pvMatch[1].trim().split(/\s+/)[0];
     if (!firstMove) return;
 
     let scoreType = 'cp';
@@ -223,8 +357,6 @@ function handleLine(line) {
       scoreVal,
     });
 
-    // Wait until Stockfish reaches at least depth 9 and completes all PV lines for this depth
-    // so arrows don't jump around during shallow depth 1-8 iterations.
     const minEmitDepth = Math.min(9, currentTargetDepth);
     if (depth >= minEmitDepth && multipv >= currentSearchMultiPv && depth > lastEmittedDepth) {
       lastEmittedDepth = depth;
@@ -232,6 +364,207 @@ function handleLine(line) {
     }
   }
 }
+
+// ---------------- Auxiliary Worker (Threat Arrow & Move Classification) ----------------
+
+function enqueueAuxTask(task) {
+  if (!auxWorker) {
+    initAuxWorker();
+  }
+  if (!auxReady) {
+    auxQueuedTask = task;
+    return;
+  }
+  if (auxBusy) {
+    auxQueuedTask = task;
+    if (!auxStopSent) {
+      auxStopSent = true;
+      auxWorker.postMessage('stop');
+    }
+    return;
+  }
+  runAuxTask(task);
+}
+
+function runAuxTask(task) {
+  if (!auxWorker || !auxReady) return;
+  auxBusy = true;
+  auxStopSent = false;
+  auxCurrentTask = task;
+  auxLatestScore = null;
+
+  clearAuxWatchdog();
+  const moveTime = task.kind === 'threat' ? 280 : 320;
+  const depth = task.kind === 'threat' ? 9 : 10;
+  auxWatchdog = setTimeout(() => {
+    if (auxBusy) initAuxWorker();
+  }, moveTime + 3000);
+
+  auxWorker.postMessage(`position fen ${task.searchFen}`);
+  auxWorker.postMessage(`go depth ${depth} movetime ${moveTime}`);
+}
+
+function enqueueThreatProbe(fen) {
+  if (!globalThis.Chess || !fen) return;
+  try {
+    const chess = new globalThis.Chess(fen);
+    if (chess.inCheck()) {
+      sendToBackground({ type: 'THREAT_UPDATE', fen, threatUci: '' });
+      return;
+    }
+    const parts = fen.split(' ');
+    const oppTurn = parts[1] === 'w' ? 'b' : 'w';
+    const flippedFen = `${parts[0]} ${oppTurn} ${parts[2]} - 0 1`;
+    // Verify flipped position is strictly legal before sending to Stockfish WASM.
+    new globalThis.Chess(flippedFen);
+    enqueueAuxTask({ kind: 'threat', fen, searchFen: flippedFen });
+  } catch {
+    sendToBackground({ type: 'THREAT_UPDATE', fen, threatUci: '' });
+  }
+}
+
+function handleAuxLine(line) {
+  if (line === 'uciok') {
+    auxWorker.postMessage('setoption name Hash value 16');
+    auxWorker.postMessage('setoption name MultiPV value 1');
+    auxWorker.postMessage('isready');
+    return;
+  }
+  if (line === 'readyok') {
+    auxReady = true;
+    if (auxQueuedTask) {
+      const t = auxQueuedTask;
+      auxQueuedTask = null;
+      runAuxTask(t);
+    }
+    return;
+  }
+  if (line.startsWith('info ') && line.includes(' pv ') && line.includes(' score ')) {
+    if (line.includes('upperbound') || line.includes('lowerbound')) return;
+    const scoreCpMatch = line.match(/\bscore\s+cp\s+(-?\d+)/);
+    const scoreMateMatch = line.match(/\bscore\s+mate\s+(-?\d+)/);
+    const pvMatch = line.match(/\bpv\s+(.+)$/);
+    if (!pvMatch) return;
+    const firstMove = pvMatch[1].trim().split(/\s+/)[0];
+    let scoreType = 'cp';
+    let scoreVal = 0;
+    if (scoreMateMatch) {
+      scoreType = 'mate';
+      scoreVal = Number(scoreMateMatch[1]);
+    } else if (scoreCpMatch) {
+      scoreVal = Number(scoreCpMatch[1]);
+    }
+    auxLatestScore = { uci: firstMove, scoreType, scoreVal };
+    return;
+  }
+  if (line.startsWith('bestmove ')) {
+    clearAuxWatchdog();
+    const finishedTask = auxCurrentTask;
+    const scoreSnapshot = auxLatestScore;
+
+    if (finishedTask && !auxStopSent && scoreSnapshot) {
+      if (finishedTask.kind === 'threat') {
+        finishThreatTask(finishedTask, scoreSnapshot);
+      } else if (finishedTask.kind === 'classify') {
+        finishClassifyTask(finishedTask, scoreSnapshot);
+      }
+    }
+
+    setTimeout(() => {
+      auxBusy = false;
+      auxStopSent = false;
+      auxCurrentTask = null;
+      if (auxQueuedTask) {
+        const next = auxQueuedTask;
+        auxQueuedTask = null;
+        runAuxTask(next);
+      }
+    }, 35);
+  }
+}
+
+function finishThreatTask(task, res) {
+  if (task.fen !== latestRequestedFen) return;
+  const oppThreatCp = scoreToCp(res.scoreType, res.scoreVal);
+  const baseline = baselineScoreByFen.get(task.fen);
+  const oppCurrentCp = baseline ? -baseline.cp : 0;
+  const netGain = oppThreatCp - oppCurrentCp;
+
+  const isMateThreat = res.scoreType === 'mate' && res.scoreVal > 0 && res.scoreVal <= 4;
+  const showThreat = isMateThreat || (oppThreatCp >= 110 && netGain >= 110);
+
+  sendToBackground({
+    type: 'THREAT_UPDATE',
+    fen: task.fen,
+    threatUci: showThreat ? res.uci : '',
+    scoreType: res.scoreType,
+    scoreVal: res.scoreVal,
+    netGain,
+  });
+}
+
+function finishClassifyTask(task, res) {
+  const afterPlayerCp = -scoreToCp(res.scoreType, res.scoreVal);
+  const prevBestCp = typeof task.prevBestCp === 'number' ? task.prevBestCp : afterPlayerCp;
+  const cpLoss = Math.max(0, prevBestCp - afterPlayerCp);
+  const oppMatesUs = res.scoreType === 'mate' && res.scoreVal > 0;
+  const weMateOpp = res.scoreType === 'mate' && res.scoreVal < 0;
+
+  let code = 'good';
+  let symbol = '✓';
+  let label = 'Good';
+  let color = '#81b64c';
+
+  if (oppMatesUs || cpLoss > 250) {
+    code = 'blunder';
+    symbol = '??';
+    label = 'Blunder';
+    color = '#ca3431';
+  } else if (cpLoss > 110) {
+    code = 'mistake';
+    symbol = '?';
+    label = 'Mistake';
+    color = '#e58f2a';
+  } else if (cpLoss > 45) {
+    code = 'inaccuracy';
+    symbol = '?!';
+    label = 'Inaccuracy';
+    color = '#f0c15c';
+  } else if (task.isSacrifice && cpLoss <= 28 && (afterPlayerCp >= -50 || weMateOpp)) {
+    code = 'brilliant';
+    symbol = '!!';
+    label = 'Brilliant';
+    color = '#1baca6';
+  } else if (
+    task.playedUci === task.prevBestUci &&
+    typeof task.prevSecondCp === 'number' &&
+    (prevBestCp - task.prevSecondCp) >= 120
+  ) {
+    code = 'great';
+    symbol = '!';
+    label = 'Great';
+    color = '#5c8bb0';
+  } else if (task.playedUci === task.prevBestUci || cpLoss <= 12) {
+    code = 'best';
+    symbol = '★';
+    label = 'Best';
+    color = '#6c9e38';
+  }
+
+  sendToBackground({
+    type: 'MOVE_CLASSIFIED',
+    afterFen: task.searchFen,
+    playedUci: task.playedUci,
+    toSq: task.playedUci.slice(2, 4),
+    code,
+    symbol,
+    label,
+    color,
+    cpLoss,
+  });
+}
+
+// ---------------- Polyglot (.bin / .pgn) & Lichess Explorer Books ----------------
 
 function countPiecesFromFen(fen) {
   const placement = (fen || '').split(' ')[0] || '';
@@ -301,14 +634,6 @@ async function syncBookStateFromStorage(forceReload = false) {
   await bookLoadPromise;
 }
 
-function emitBookResult(payload) {
-  chrome.runtime.sendMessage({
-    target: 'background',
-    type: 'BOOK_RESULT',
-    ...payload,
-  }).catch(() => {});
-}
-
 async function fetchLichessExplorer(fen, cloudMode) {
   const cacheKey = `${cloudMode}:${fen}`;
   if (cloudCache.has(cacheKey)) {
@@ -347,8 +672,7 @@ async function fetchLichessExplorer(fen, cloudMode) {
     };
 
     if (cloudCache.size >= MAX_CLOUD_CACHE) {
-      const firstKey = cloudCache.keys().next().value;
-      cloudCache.delete(firstKey);
+      cloudCache.delete(cloudCache.keys().next().value);
     }
     cloudCache.set(cacheKey, result);
     return result;
@@ -372,29 +696,28 @@ async function lookupBooksForAnalyze(req) {
 
   if (fen !== latestRequestedFen) return;
 
-  // 1) Local Polyglot .bin lookup (< 0.1ms binary search)
-  let polyglotMoves = [];
   if (loadedBook.buffer && globalThis.SF_POLYGLOT) {
     const raw = globalThis.SF_POLYGLOT.lookup(loadedBook.buffer, fen);
     if (raw.length > 0) {
-      polyglotMoves = orderPolyglotMoves(raw, bookConfig.polyglotMode, fen);
-      emitBookResult({
+      const polyglotMoves = orderPolyglotMoves(raw, bookConfig.polyglotMode, fen);
+      sendToBackground({
+        type: 'BOOK_RESULT',
         fen,
         source: 'polyglot',
         bookName: loadedBook.name,
-        openingName: loadedBook.name.replace(/\.bin$/i, ''),
+        openingName: loadedBook.name.replace(/\.(bin|pgn)$/i, ''),
         moves: polyglotMoves.slice(0, 5),
       });
     }
   }
 
-  // 2) Optional Lichess Opening Explorer Cloud lookup (non-blocking)
   const cloudMode = bookConfig.cloudBook;
   if ((cloudMode === 'masters' || cloudMode === 'lichess') && countPiecesFromFen(fen) >= 18) {
     const cloud = await fetchLichessExplorer(fen, cloudMode);
     if (fen !== latestRequestedFen) return;
     if (cloud && cloud.moves.length > 0) {
-      emitBookResult({
+      sendToBackground({
+        type: 'BOOK_RESULT',
         fen,
         source: 'cloud',
         bookName: cloud.bookName,
@@ -442,9 +765,19 @@ chrome.runtime.onMessage.addListener((msg) => {
     requestStop();
   } else if (msg.type === 'BOOKS_UPDATED') {
     syncBookStateFromStorage(true);
+  } else if (msg.type === 'CLASSIFY_MOVE' && msg.afterFen) {
+    enqueueAuxTask({
+      kind: 'classify',
+      searchFen: msg.afterFen,
+      playedUci: msg.playedUci,
+      prevBestUci: msg.prevBestUci,
+      prevBestCp: msg.prevBestCp,
+      prevSecondCp: msg.prevSecondCp,
+      isSacrifice: Boolean(msg.isSacrifice),
+    });
   }
 });
 
 syncBookStateFromStorage(true);
 initWorker();
-chrome.runtime.sendMessage({ target: 'background', type: 'OFFSCREEN_READY' }).catch(() => {});
+sendToBackground({ type: 'OFFSCREEN_READY' });

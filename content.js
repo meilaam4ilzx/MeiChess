@@ -9,6 +9,10 @@
   let settings = {
     enabled: true,
     showHud: true,
+    threatArrow: true,
+    moveClassify: true,
+    turbo: false,
+    soundAlert: true,
     side: 'auto',
     multiPv: 1,
     depth: 16,
@@ -58,6 +62,11 @@
   let currentBookMove = null;
   let polyglotBookResult = null;
   let cloudBookResult = null;
+  let currentThreatUci = '';
+  let currentTrapTip = '';
+  let prevPlayerSnapshot = null; // { placement, bestUci, bestCp, secondCp }
+  let lastClassifiedMove = null; // { afterFen, toSq, code, symbol, label, color, cpLoss }
+  let lastPlayedAudioFen = '';
   let lastAutoOpeningId = null;
   let lastDetectedOpeningName = '';
   let wasInBookThisGame = false;
@@ -83,7 +92,9 @@
       prev.depth !== next.depth ||
       prev.style !== next.style ||
       prev.multiPv !== next.multiPv ||
-      prev.side !== next.side;
+      prev.side !== next.side ||
+      prev.turbo !== next.turbo ||
+      prev.threatArrow !== next.threatArrow;
     const openingChanged =
       prev.whiteOpening !== next.whiteOpening ||
       prev.blackOpening !== next.blackOpening;
@@ -144,14 +155,25 @@
   }
 
   function findBoard() {
-    const selector = isLichess() ? 'cg-board' : 'wc-chess-board, chess-board';
-    const boards = Array.from(document.querySelectorAll(selector));
+    const primarySel = isLichess() ? 'cg-board' : 'wc-chess-board, chess-board';
+    const primary = Array.from(document.querySelectorAll(primarySel));
+    const candidates = primary.length
+      ? primary
+      : Array.from(document.querySelectorAll('.board-layout-chessboard, [class*="chessboard"], [class*="chess-board"], [role="grid"]'));
+
     let best = null;
     let bestArea = 0;
-    for (const b of boards) {
+    for (const b of candidates) {
       const r = b.getBoundingClientRect();
+      if (r.width < 120 || r.height < 120) continue;
+      // Fallback boards must be roughly square and contain pieces/tiles
+      if (!primary.length) {
+        if (Math.abs(r.width - r.height) > 28) continue;
+        const innerCount = b.querySelectorAll('.piece, piece, [data-square], [class*="piece"], canvas').length;
+        if (innerCount === 0) continue;
+      }
       const area = r.width * r.height;
-      if (r.width >= 100 && r.height >= 100 && area > bestArea) {
+      if (area > bestArea) {
         bestArea = area;
         best = b;
       }
@@ -244,30 +266,77 @@
     return hasValidBoard(grid) ? grid : null;
   }
 
+  function inferPieceCodeFromElement(el) {
+    for (const cls of el.classList) {
+      if (/^[wb][pnbrqk]$/.test(cls)) return cls;
+    }
+    const dsPiece = el.dataset?.piece;
+    if (dsPiece && /^[wb][pnbrqk]$/i.test(dsPiece)) return dsPiece.toLowerCase();
+
+    const bg = el.style?.backgroundImage || el.getAttribute?.('src') || el.querySelector?.('img')?.getAttribute('src') || '';
+    const shortMatch = bg.match(/\/([wb][pnbrqk])\.(?:png|svg|webp)/i);
+    if (shortMatch) return shortMatch[1].toLowerCase();
+
+    const fullMatch = bg.match(/([wb])[-_]?(pawn|knight|bishop|rook|queen|king)/i);
+    if (fullMatch) {
+      const pMap = { pawn: 'p', knight: 'n', bishop: 'b', rook: 'r', queen: 'q', king: 'k' };
+      return `${fullMatch[1].toLowerCase()}${pMap[fullMatch[2].toLowerCase()]}`;
+    }
+    return null;
+  }
+
+  function inferSquareFromElement(el, boardRect, sqW, sqH, orientation) {
+    for (const cls of el.classList) {
+      if (/^square-[1-8][1-8]$/.test(cls)) {
+        return { fileIdx: Number(cls[7]) - 1, rankIdx: 8 - Number(cls[8]) };
+      }
+    }
+    const dsSq = el.dataset?.square;
+    if (dsSq && /^[a-h][1-8]$/.test(dsSq)) {
+      return { fileIdx: FILES.indexOf(dsSq[0]), rankIdx: RANKS.indexOf(dsSq[1]) };
+    }
+    if (boardRect && sqW > 0 && sqH > 0) {
+      const pr = el.getBoundingClientRect();
+      if (pr.width > 5 && pr.height > 5) {
+        const cx = pr.left + pr.width / 2;
+        const cy = pr.top + pr.height / 2;
+        const col = Math.floor((cx - boardRect.left) / sqW);
+        const row = Math.floor((cy - boardRect.top) / sqH);
+        if (col >= 0 && col <= 7 && row >= 0 && row <= 7) {
+          return {
+            fileIdx: orientation === 'w' ? col : 7 - col,
+            rankIdx: orientation === 'w' ? row : 7 - row,
+          };
+        }
+      }
+    }
+    return null;
+  }
+
   function readChessComBoard(board) {
     const root = board.shadowRoot || board;
-    if (root.querySelector('.piece.dragging')) return null;
+    if (root.querySelector('.piece.dragging, [class*="dragging"]')) return null;
 
-    let pieces = board.querySelectorAll('.piece');
+    let pieces = board.querySelectorAll('.piece, [data-piece]');
     if (!pieces.length && board.shadowRoot) {
-      pieces = board.shadowRoot.querySelectorAll('.piece');
+      pieces = board.shadowRoot.querySelectorAll('.piece, [data-piece]');
     }
     if (!pieces.length) return null;
 
+    const boardRect = board.getBoundingClientRect();
+    const sqW = boardRect.width / 8;
+    const sqH = boardRect.height / 8;
+    const orientation = getOrientation(board);
     const grid = Array.from({ length: 8 }, () => Array(8).fill(null));
+
     for (const p of pieces) {
       if (p.style.display === 'none' || p.style.visibility === 'hidden') continue;
-      let pieceCode = null;
-      let sqCode = null;
-      for (const cls of p.classList) {
-        if (/^[wb][pnbrqk]$/.test(cls)) pieceCode = cls;
-        if (/^square-[1-8][1-8]$/.test(cls)) sqCode = cls;
-      }
-      if (!pieceCode || !sqCode) continue;
+      const pieceCode = inferPieceCodeFromElement(p);
+      if (!pieceCode) continue;
 
-      const fileIdx = Number(sqCode[7]) - 1;
-      const rankNum = Number(sqCode[8]);
-      const rankIdx = 8 - rankNum;
+      const coords = inferSquareFromElement(p, boardRect, sqW, sqH, orientation);
+      if (!coords) continue;
+      const { fileIdx, rankIdx } = coords;
       if (fileIdx < 0 || fileIdx > 7 || rankIdx < 0 || rankIdx > 7) continue;
 
       const ch = pieceCode[0] === 'w' ? pieceCode[1].toUpperCase() : pieceCode[1];
@@ -804,6 +873,38 @@
         .opening-note.active { display: block; color: #d4a24c; }
         .opening-note.trouble { display: block; color: #de8f3c; }
         .opening-note.ended { display: block; color: #7c776f; }
+        .trap-tip {
+          font-size: 10px;
+          line-height: 1.35;
+          color: #b7ae9c;
+          background: rgba(212, 162, 76, 0.08);
+          border-left: 2px solid #d4a24c;
+          padding: 4px 7px;
+          border-radius: 0 3px 3px 0;
+          margin-bottom: 7px;
+          display: none;
+        }
+        .trap-tip.visible { display: block; }
+        .classify-pill {
+          display: none;
+          align-items: center;
+          gap: 6px;
+          margin-top: 6px;
+          padding: 4px 7px;
+          border-radius: 4px;
+          background: #1f1d1a;
+          border: 1px solid #2e2c28;
+          font-size: 10.5px;
+          color: #cbc6bc;
+        }
+        .classify-pill.visible { display: flex; }
+        .classify-badge {
+          font-weight: 700;
+          padding: 1px 5px;
+          border-radius: 3px;
+          font-size: 10px;
+          color: #ffffff;
+        }
         .moves {
           border-top: 1px solid #2e2c28;
           padding-top: 2px;
@@ -896,8 +997,13 @@
             <select class="opening-select" id="hudOpeningSelect"></select>
           </div>
           <div class="opening-note" id="openingBanner"></div>
+          <div class="trap-tip" id="trapTip"></div>
           <div class="moves" id="movesBox">
             <div class="empty">Waiting...</div>
+          </div>
+          <div class="classify-pill" id="classifyBox">
+            <span class="classify-badge" id="classifyBadge"></span>
+            <span id="classifyText"></span>
           </div>
           <div class="hud-wm">
             <span id="modeTag">GM Style</span>
@@ -976,6 +1082,9 @@
       currentBookMove?.source || '',
       currentBookMove?.uci || '',
       currentBookMove?.openingName || '',
+      currentTrapTip,
+      currentThreatUci,
+      lastClassifiedMove ? `${lastClassifiedMove.toSq}:${lastClassifiedMove.code}` : '',
       engineStateText,
       currentLines.map((l) => `${l.rank}:${l.uci}:${l.scoreType}:${l.scoreVal}:${l.depth}`).join('|'),
     ].join('~');
@@ -1015,6 +1124,27 @@
           banner.textContent = 'Out of book · Stockfish';
         }
       }
+    }
+
+    const trapTipEl = hudShadow.getElementById('trapTip');
+    if (currentTrapTip) {
+      trapTipEl.textContent = currentTrapTip;
+      trapTipEl.className = 'trap-tip visible';
+    } else {
+      trapTipEl.textContent = '';
+      trapTipEl.className = 'trap-tip';
+    }
+
+    const classifyBox = hudShadow.getElementById('classifyBox');
+    if (settings.moveClassify && lastClassifiedMove) {
+      const badge = hudShadow.getElementById('classifyBadge');
+      badge.textContent = lastClassifiedMove.symbol;
+      badge.style.background = lastClassifiedMove.color;
+      hudShadow.getElementById('classifyText').textContent =
+        `${lastClassifiedMove.playedUci.slice(0, 2)}–${lastClassifiedMove.playedUci.slice(2, 4)} · ${lastClassifiedMove.label}`;
+      classifyBox.className = 'classify-pill visible';
+    } else {
+      classifyBox.className = 'classify-pill';
     }
 
     hudShadow.getElementById('modeTag').textContent = settings.style === 'gm' ? 'GM Style' : 'Pure Engine';
@@ -1096,6 +1226,10 @@
       const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
       g.setAttribute('id', 'sf-ext-arrows');
       svg.appendChild(g);
+
+      const badgeGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      badgeGroup.setAttribute('id', 'sf-ext-badge');
+      svg.appendChild(badgeGroup);
 
       const wm = document.createElementNS('http://www.w3.org/2000/svg', 'text');
       wm.setAttribute('x', '788');
@@ -1202,16 +1336,124 @@
     group.appendChild(path);
   }
 
+  function playCueSound(code) {
+    if (!settings.soundAlert) return;
+    if (code !== 'inaccuracy' && code !== 'mistake' && code !== 'blunder') return;
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      const freq = code === 'blunder' ? 210 : code === 'mistake' ? 270 : 340;
+      osc.frequency.setValueAtTime(freq, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.72, ctx.currentTime + 0.16);
+      gain.gain.setValueAtTime(0.06, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.17);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.18);
+      setTimeout(() => ctx.close?.().catch?.(() => {}), 300);
+    } catch {}
+  }
+
+  function computeSideMaterial(grid, side) {
+    const val = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+    let sum = 0;
+    for (let r = 0; r < 8; r++) {
+      for (let f = 0; f < 8; f++) {
+        const ch = grid[r][f];
+        if (!ch) continue;
+        const isWhite = ch >= 'A' && ch <= 'Z';
+        if ((side === 'w') === isWhite) {
+          sum += val[ch.toLowerCase()] || 0;
+        }
+      }
+    }
+    return sum;
+  }
+
+  function detectPlayedMoveUci(oldGrid, newGrid, movedSide) {
+    if (!oldGrid || !newGrid) return '';
+    let fromSq = '';
+    let toSq = '';
+    let promo = '';
+    for (let r = 0; r < 8; r++) {
+      for (let f = 0; f < 8; f++) {
+        const a = oldGrid[r][f];
+        const b = newGrid[r][f];
+        if (a === b) continue;
+        const sq = FILES[f] + RANKS[r];
+        if (a && !b) {
+          const aWhite = a >= 'A' && a <= 'Z';
+          if ((movedSide === 'w') === aWhite) {
+            // Prefer King square if castling moved both King and Rook
+            if (!fromSq || a.toLowerCase() === 'k') fromSq = sq;
+          }
+        } else if (b) {
+          const bWhite = b >= 'A' && b <= 'Z';
+          if ((movedSide === 'w') === bWhite) {
+            if (!toSq || b.toLowerCase() === 'k') {
+              toSq = sq;
+              if ((r === 0 || r === 7) && b.toLowerCase() !== 'k' && b.toLowerCase() !== 'p') {
+                promo = b.toLowerCase();
+              }
+            }
+          }
+        }
+      }
+    }
+    return fromSq && toSq ? `${fromSq}${toSq}${promo}` : '';
+  }
+
+  function renderClassificationBadge(svg, orientation) {
+    const badgeGroup = svg.querySelector('#sf-ext-badge');
+    if (!badgeGroup) return;
+    badgeGroup.innerHTML = '';
+    if (!settings.enabled || !settings.moveClassify || !lastClassifiedMove?.toSq) return;
+
+    const c = squareToCenter(lastClassifiedMove.toSq, orientation);
+    const bx = Math.min(782, c.x + 32);
+    const by = Math.max(18, c.y - 32);
+
+    const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    circle.setAttribute('cx', String(bx));
+    circle.setAttribute('cy', String(by));
+    circle.setAttribute('r', '16');
+    circle.setAttribute('fill', lastClassifiedMove.color);
+    circle.setAttribute('stroke', '#ffffff');
+    circle.setAttribute('stroke-width', '2');
+
+    const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    txt.setAttribute('x', String(bx));
+    txt.setAttribute('y', String(by + 5));
+    txt.setAttribute('text-anchor', 'middle');
+    txt.setAttribute('fill', '#ffffff');
+    txt.setAttribute('font-size', lastClassifiedMove.symbol.length > 1 ? '14' : '15');
+    txt.setAttribute('font-weight', '800');
+    txt.setAttribute('font-family', "-apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif");
+    txt.textContent = lastClassifiedMove.symbol;
+
+    badgeGroup.appendChild(circle);
+    badgeGroup.appendChild(txt);
+  }
+
   function renderArrows(lines, orientation) {
     if (!boardRef) return;
     const svg = ensureOverlay(boardRef);
 
     const arrowKey = [
       settings.enabled,
+      settings.threatArrow,
+      settings.moveClassify,
       orientation,
       settings.multiPv,
       bookStatus,
       currentBookMove?.uci || '',
+      currentThreatUci,
+      lastClassifiedMove ? `${lastClassifiedMove.toSq}:${lastClassifiedMove.code}` : '',
       lines.slice(0, settings.multiPv).map((l) => `${l.rank}:${l.uci}`).join(','),
     ].join('|');
 
@@ -1220,7 +1462,10 @@
 
     const group = svg.querySelector('#sf-ext-arrows');
     group.innerHTML = '';
-    if (!settings.enabled) return;
+    if (!settings.enabled) {
+      renderClassificationBadge(svg, orientation);
+      return;
+    }
 
     const styles = [
       { fill: '#2f9e44', shaftW: 13.5, headW: 33, headLen: 27, opacity: '0.86' },
@@ -1256,10 +1501,22 @@
       arrows.push({ uci: line.uci, ...styles[styleIdx] });
     }
 
+    // Draw opponent's red Threat Arrow beneath player arrows so warnings never obscure best moves.
+    if (settings.threatArrow && currentThreatUci && !seenUci.has(currentThreatUci)) {
+      appendArrowPath(group, currentThreatUci, orientation, {
+        fill: '#ef4444',
+        shaftW: 9.5,
+        headW: 24,
+        headLen: 20,
+        opacity: '0.72',
+      });
+    }
+
     // Draw secondary arrows underneath so the primary arrow stays clean on top
     for (const item of arrows.reverse()) {
       appendArrowPath(group, item.uci, orientation, item);
     }
+    renderClassificationBadge(svg, orientation);
   }
 
   function tick() {
@@ -1295,24 +1552,62 @@
       turn = detectTurn(board, placement, null, grid);
     }
 
+    const previousGrid = prevGrid;
+    const previousPlacement = lastBoardKey;
+    const previousTurn = lastTurn;
+
     lastTurn = turn;
     lastBoardKey = placement;
     prevGrid = grid;
+    currentTrapTip = (window.SF_TRAP_NOTES && window.SF_TRAP_NOTES[`${placement} ${turn}`]) || '';
+
+    if (placement === 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR') {
+      lastClassifiedMove = null;
+      prevPlayerSnapshot = null;
+      currentThreatUci = '';
+    }
 
     if (!settings.enabled) {
       currentLines = [];
       currentBookMove = null;
+      currentThreatUci = '';
       bookStatus = 'none';
       renderArrows([], orientation);
       return;
     }
 
     if (turn !== playerSide) {
+      // Detect the exact move the player just played and trigger background Move Classification during opponent's turn
+      if (
+        settings.moveClassify &&
+        previousTurn === playerSide &&
+        previousGrid &&
+        previousPlacement &&
+        placement !== previousPlacement &&
+        prevPlayerSnapshot?.placement === previousPlacement
+      ) {
+        const playedUci = detectPlayedMoveUci(previousGrid, grid, playerSide);
+        if (playedUci) {
+          const isSacrifice = computeSideMaterial(grid, playerSide) < computeSideMaterial(previousGrid, playerSide);
+          const afterFen = `${placement} ${turn} ${computeCastling(grid)} ${lastEpSquare} 0 1`;
+          chrome.runtime.sendMessage({
+            type: 'CLASSIFY_MOVE',
+            afterFen,
+            playedUci,
+            prevBestUci: prevPlayerSnapshot.bestUci,
+            prevBestCp: prevPlayerSnapshot.bestCp,
+            prevSecondCp: prevPlayerSnapshot.secondCp,
+            isSacrifice,
+          }).catch(() => {});
+        }
+      }
+
       engineStateText = 'Opponent turn';
       currentLines = [];
       currentBookMove = null;
       polyglotBookResult = null;
       cloudBookResult = null;
+      currentThreatUci = '';
       bookStatus = 'none';
       renderArrows([], orientation);
       if (lastSentFen) {
@@ -1335,6 +1630,7 @@
         currentLines = [];
         polyglotBookResult = null;
         cloudBookResult = null;
+        currentThreatUci = '';
       }
       currentBookMove = resolveCurrentBook(activeOpeningId, placement, turn, playerSide);
       bookStatus = currentBookMove
@@ -1350,6 +1646,8 @@
         multiPv: settings.multiPv,
         depth: settings.depth,
         style: settings.style,
+        turbo: settings.turbo,
+        threatArrow: settings.threatArrow,
         cloudBook: bookConfig.cloudBook,
         polyglotMode: bookConfig.polyglotMode,
         activeBookId: bookConfig.activeBookId,
@@ -1365,6 +1663,8 @@
           multiPv: settings.multiPv,
           depth: settings.depth,
           style: settings.style,
+          turbo: settings.turbo,
+          threatArrow: settings.threatArrow,
           cloudBook: bookConfig.cloudBook,
           polyglotMode: bookConfig.polyglotMode,
           activeBookId: bookConfig.activeBookId,
@@ -1404,6 +1704,24 @@
       if (boardRef) ensureOverlay(boardRef);
       return;
     }
+    if (msg.type === 'THREAT_UPDATE' && msg.fen === lastSentFen) {
+      currentThreatUci = msg.threatUci || '';
+      if (boardRef) renderArrows(currentLines, getOrientation(boardRef));
+      return;
+    }
+    if (msg.type === 'MOVE_CLASSIFIED') {
+      lastClassifiedMove = msg;
+      if (msg.afterFen && msg.afterFen !== lastPlayedAudioFen) {
+        lastPlayedAudioFen = msg.afterFen;
+        playCueSound(msg.code);
+      }
+      if (boardRef) {
+        lastArrowRenderKey = '';
+        lastHudRenderKey = '';
+        renderArrows(currentLines, getOrientation(boardRef));
+      }
+      return;
+    }
     if (msg.type === 'BOOK_RESULT' && msg.fen === lastSentFen) {
       if (msg.source === 'polyglot') {
         polyglotBookResult = msg;
@@ -1424,6 +1742,17 @@
     }
     if (msg.type === 'COACH_UPDATE' && msg.fen === lastSentFen) {
       currentLines = msg.lines || [];
+      if (currentLines.length > 0 && lastBoardKey) {
+        const l1 = currentLines[0];
+        const l2 = currentLines[1];
+        const toCp = (l) => l.scoreType === 'mate' ? (l.scoreVal > 0 ? 10000 : -10000) : l.scoreVal;
+        prevPlayerSnapshot = {
+          placement: lastBoardKey,
+          bestUci: l1.uci,
+          bestCp: toCp(l1),
+          secondCp: l2 ? toCp(l2) : null,
+        };
+      }
       const activeOpeningId = currentPlayerSide === 'w' ? settings.whiteOpening : settings.blackOpening;
       bookStatus = currentBookMove
         ? evaluateBookSafety(currentBookMove, currentLines, activeOpeningId)
