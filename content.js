@@ -1,0 +1,1268 @@
+// MeiChess content script — by meilaa_ck
+// Reads live board state from Chess.com / Lichess, matches opening book lines,
+// and draws SVG move arrows + a floating Shadow DOM HUD directly over the board.
+
+(() => {
+  const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+  const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'];
+
+  let settings = {
+    enabled: true,
+    showHud: true,
+    side: 'auto',
+    multiPv: 1,
+    depth: 16,
+    style: 'gm',
+    whiteOpening: 'auto',
+    blackOpening: 'auto',
+  };
+
+  const AUTO_PRIORITY = {
+    w: ['fried_liver', 'alien_gambit', 'london', 'queens_gambit', 'vienna_gambit'],
+    b: ['caro_kann', 'kings_indian', 'sicilian_najdorf', 'french_defense', 'stafford_gambit'],
+  };
+
+  let lastBoardKey = '';
+  let prevGrid = null;
+  let lastEpSquare = '-';
+  let lastTurn = 'w';
+  let lastSentFen = '';
+  let lastAnalyzeSentAt = 0;
+  let currentLines = [];
+  let currentBookMove = null;
+  let lastAutoOpeningId = null;
+  let lastDetectedOpeningName = '';
+  let wasInBookThisGame = false;
+  let bookStatus = 'none'; // 'none' | 'active' | 'trouble' | 'ended'
+  let engineStateText = 'Ready';
+  let currentPlayerSide = 'w';
+
+  // Render memoization to completely prevent DOM flicker
+  let lastArrowRenderKey = '';
+  let lastHudRenderKey = '';
+  let lastRectKey = '';
+
+  let svgOverlay = null;
+  let hudHost = null;
+  let hudShadow = null;
+  let hudCollapsed = false;
+  let boardRef = null;
+
+  function applySettingsUpdate(rawNext) {
+    const prev = settings;
+    const next = { ...settings, ...rawNext };
+    const engineNeedsRerun =
+      prev.depth !== next.depth ||
+      prev.style !== next.style ||
+      prev.multiPv !== next.multiPv ||
+      prev.side !== next.side;
+    const openingChanged =
+      prev.whiteOpening !== next.whiteOpening ||
+      prev.blackOpening !== next.blackOpening;
+
+    settings = next;
+    if (openingChanged) {
+      lastAutoOpeningId = null;
+      lastDetectedOpeningName = '';
+      wasInBookThisGame = false;
+    }
+    if (engineNeedsRerun) {
+      lastSentFen = '';
+    }
+    lastArrowRenderKey = '';
+    lastHudRenderKey = '';
+    tick();
+  }
+
+  chrome.storage.local.get(['sfSettings'], (res) => {
+    if (res.sfSettings) {
+      applySettingsUpdate(res.sfSettings);
+    }
+  });
+
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if ((!areaName || areaName === 'local') && changes.sfSettings?.newValue) {
+      applySettingsUpdate(changes.sfSettings.newValue);
+    }
+  });
+
+  function isLichess() {
+    return location.hostname.includes('lichess.org');
+  }
+
+  function findBoard() {
+    const selector = isLichess() ? 'cg-board' : 'wc-chess-board, chess-board';
+    const boards = Array.from(document.querySelectorAll(selector));
+    let best = null;
+    let bestArea = 0;
+    for (const b of boards) {
+      const r = b.getBoundingClientRect();
+      const area = r.width * r.height;
+      if (r.width >= 100 && r.height >= 100 && area > bestArea) {
+        bestArea = area;
+        best = b;
+      }
+    }
+    return best;
+  }
+
+  function getOrientation(board) {
+    if (isLichess()) {
+      const wrap = board.closest('.cg-wrap');
+      return wrap && wrap.classList.contains('orientation-black') ? 'b' : 'w';
+    }
+    if (board.classList.contains('flipped') || board.hasAttribute('flipped') || board.flipped === true) {
+      return 'b';
+    }
+    return 'w';
+  }
+
+  function hasValidBoard(grid) {
+    let wK = 0;
+    let bK = 0;
+    let wCount = 0;
+    let bCount = 0;
+    for (let r = 0; r < 8; r++) {
+      for (let f = 0; f < 8; f++) {
+        const ch = grid[r][f];
+        if (!ch) continue;
+        // Pawns cannot legally exist on rank 1 or rank 8 (transient promotion frames).
+        if ((ch === 'P' || ch === 'p') && (r === 0 || r === 7)) return false;
+        if (ch >= 'A' && ch <= 'Z') {
+          wCount++;
+          if (ch === 'K') wK++;
+        } else {
+          bCount++;
+          if (ch === 'k') bK++;
+        }
+      }
+    }
+    return wK === 1 && bK === 1 && wCount <= 16 && bCount <= 16;
+  }
+
+  function readLichessBoard(board) {
+    // Skip transient animation/dragging frames so board never flickers mid-move
+    if (board.querySelector('piece.anim, piece.dragging')) return null;
+
+    const rect = board.getBoundingClientRect();
+    if (rect.width < 80 || rect.height < 80) return null;
+
+    const grid = Array.from({ length: 8 }, () => Array(8).fill(null));
+    const sqW = rect.width / 8;
+    const sqH = rect.height / 8;
+    const orientation = getOrientation(board);
+    const roleMap = { king: 'k', queen: 'q', rook: 'r', bishop: 'b', knight: 'n', pawn: 'p' };
+
+    const pieces = board.querySelectorAll('piece');
+    if (!pieces.length) return null;
+
+    for (const p of pieces) {
+      if (p.classList.contains('ghost') || p.classList.contains('fading')) continue;
+      const color = p.classList.contains('white') ? 'w' : p.classList.contains('black') ? 'b' : null;
+      if (!color) continue;
+
+      let type = null;
+      for (const [cls, ch] of Object.entries(roleMap)) {
+        if (p.classList.contains(cls)) {
+          type = ch;
+          break;
+        }
+      }
+      if (!type) continue;
+
+      const tf = getComputedStyle(p).transform;
+      let x = 0;
+      let y = 0;
+      if (tf && tf !== 'none') {
+        const matrix = new DOMMatrixReadOnly(tf);
+        x = matrix.m41;
+        y = matrix.m42;
+      }
+
+      const col = Math.round(x / sqW);
+      const row = Math.round(y / sqH);
+      if (col < 0 || col > 7 || row < 0 || row > 7) continue;
+
+      const fileIdx = orientation === 'w' ? col : 7 - col;
+      const rankIdx = orientation === 'w' ? row : 7 - row;
+      grid[rankIdx][fileIdx] = color === 'w' ? type.toUpperCase() : type;
+    }
+
+    return hasValidBoard(grid) ? grid : null;
+  }
+
+  function readChessComBoard(board) {
+    const root = board.shadowRoot || board;
+    if (root.querySelector('.piece.dragging')) return null;
+
+    let pieces = board.querySelectorAll('.piece');
+    if (!pieces.length && board.shadowRoot) {
+      pieces = board.shadowRoot.querySelectorAll('.piece');
+    }
+    if (!pieces.length) return null;
+
+    const grid = Array.from({ length: 8 }, () => Array(8).fill(null));
+    for (const p of pieces) {
+      if (p.style.display === 'none' || p.style.visibility === 'hidden') continue;
+      let pieceCode = null;
+      let sqCode = null;
+      for (const cls of p.classList) {
+        if (/^[wb][pnbrqk]$/.test(cls)) pieceCode = cls;
+        if (/^square-[1-8][1-8]$/.test(cls)) sqCode = cls;
+      }
+      if (!pieceCode || !sqCode) continue;
+
+      const fileIdx = Number(sqCode[7]) - 1;
+      const rankNum = Number(sqCode[8]);
+      const rankIdx = 8 - rankNum;
+      if (fileIdx < 0 || fileIdx > 7 || rankIdx < 0 || rankIdx > 7) continue;
+
+      const ch = pieceCode[0] === 'w' ? pieceCode[1].toUpperCase() : pieceCode[1];
+      grid[rankIdx][fileIdx] = ch;
+    }
+
+    return hasValidBoard(grid) ? grid : null;
+  }
+
+  function gridToPlacement(grid) {
+    return grid
+      .map((row) => {
+        let out = '';
+        let empty = 0;
+        for (const cell of row) {
+          if (!cell) {
+            empty++;
+          } else {
+            if (empty > 0) {
+              out += empty;
+              empty = 0;
+            }
+            out += cell;
+          }
+        }
+        if (empty > 0) out += empty;
+        return out;
+      })
+      .join('/');
+  }
+
+  function computeCastling(grid) {
+    let castling = '';
+    if (grid[7][4] === 'K') {
+      if (grid[7][7] === 'R') castling += 'K';
+      if (grid[7][0] === 'R') castling += 'Q';
+    }
+    if (grid[0][4] === 'k') {
+      if (grid[0][7] === 'r') castling += 'k';
+      if (grid[0][0] === 'r') castling += 'q';
+    }
+    return castling || '-';
+  }
+
+  function inferMoverColor(oldGrid, newGrid) {
+    if (!oldGrid) return null;
+    let whiteChanged = false;
+    let blackChanged = false;
+    for (let r = 0; r < 8; r++) {
+      for (let f = 0; f < 8; f++) {
+        const a = oldGrid[r][f];
+        const b = newGrid[r][f];
+        if (a === b) continue;
+        // A square gained a piece -> that color moved!
+        if (b && b !== a) {
+          if (b === b.toUpperCase()) whiteChanged = true;
+          else blackChanged = true;
+        }
+      }
+    }
+    if (whiteChanged && !blackChanged) return 'w';
+    if (blackChanged && !whiteChanged) return 'b';
+    return null;
+  }
+
+  function inferTurnFromHighlight(board, grid) {
+    if (!grid) return null;
+    let seenWhite = false;
+    let seenBlack = false;
+    if (isLichess()) {
+      const rect = board.getBoundingClientRect();
+      if (rect.width < 80 || rect.height < 80) return null;
+      const sqW = rect.width / 8;
+      const sqH = rect.height / 8;
+      const orientation = getOrientation(board);
+      const hls = board.querySelectorAll('square.last-move');
+      for (const h of hls) {
+        const tf = getComputedStyle(h).transform;
+        let x = 0, y = 0;
+        if (tf && tf !== 'none') {
+          const m = new DOMMatrixReadOnly(tf);
+          x = m.m41;
+          y = m.m42;
+        }
+        const col = Math.round(x / sqW);
+        const row = Math.round(y / sqH);
+        if (col < 0 || col > 7 || row < 0 || row > 7) continue;
+        const fileIdx = orientation === 'w' ? col : 7 - col;
+        const rankIdx = orientation === 'w' ? row : 7 - row;
+        const piece = grid[rankIdx][fileIdx];
+        if (piece) {
+          if (piece === piece.toUpperCase()) seenWhite = true;
+          else seenBlack = true;
+        }
+      }
+    } else {
+      const root = board.shadowRoot || board;
+      const hls = root.querySelectorAll('.highlight');
+      // Only trust last-move highlight when exactly 1-2 squares are highlighted (avoid click/check highlights)
+      if (hls.length > 0 && hls.length <= 2) {
+        for (const h of hls) {
+          for (const cls of h.classList) {
+            if (/^square-[1-8][1-8]$/.test(cls)) {
+              const fileIdx = Number(cls[7]) - 1;
+              const rankIdx = 8 - Number(cls[8]);
+              const piece = grid[rankIdx]?.[fileIdx];
+              if (piece) {
+                if (piece === piece.toUpperCase()) seenWhite = true;
+                else seenBlack = true;
+              }
+            }
+          }
+        }
+      }
+    }
+    if (seenWhite && !seenBlack) return 'b';
+    if (seenBlack && !seenWhite) return 'w';
+    return null;
+  }
+
+  function countChessComPlies() {
+    let plies = document.querySelectorAll('.move-list .node, wc-simple-move-list .node').length;
+    if (plies > 0) return plies;
+    const sml = document.querySelector('wc-simple-move-list');
+    if (sml?.shadowRoot) {
+      plies = sml.shadowRoot.querySelectorAll('.node, [data-ply]').length;
+    }
+    return plies;
+  }
+
+  function detectTurn(board, placement, oldGrid, newGrid) {
+    if (placement === 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR') {
+      return 'w';
+    }
+
+    const mover = inferMoverColor(oldGrid, newGrid);
+    if (mover) {
+      return mover === 'w' ? 'b' : 'w';
+    }
+
+    const hlTurn = inferTurnFromHighlight(board, newGrid);
+    if (hlTurn) {
+      return hlTurn;
+    }
+
+    const orientation = getOrientation(board);
+    if (isLichess()) {
+      const bottomClock = document.querySelector('.rclock-bottom');
+      const topClock = document.querySelector('.rclock-top');
+      if (bottomClock?.classList.contains('running')) return orientation;
+      if (topClock?.classList.contains('running')) return orientation === 'w' ? 'b' : 'w';
+
+      const plies = document.querySelectorAll('l4x kwdb, rmoves move').length;
+      if (plies > 0) return plies % 2 === 0 ? 'w' : 'b';
+    } else {
+      const bottomClock = document.querySelector('.clock-bottom');
+      const topClock = document.querySelector('.clock-top');
+      if (bottomClock?.classList.contains('clock-player-turn')) return orientation;
+      if (topClock?.classList.contains('clock-player-turn')) return orientation === 'w' ? 'b' : 'w';
+
+      const plies = countChessComPlies();
+      if (plies > 0) return plies % 2 === 0 ? 'w' : 'b';
+    }
+
+    return lastTurn;
+  }
+
+  function detectEnPassant(oldGrid, newGrid) {
+    if (!oldGrid) return '-';
+    for (let f = 0; f < 8; f++) {
+      if (oldGrid[6][f] === 'P' && !newGrid[6][f] && newGrid[4][f] === 'P' && !oldGrid[4][f]) {
+        return `${FILES[f]}3`;
+      }
+      if (oldGrid[1][f] === 'p' && !newGrid[1][f] && newGrid[3][f] === 'p' && !oldGrid[3][f]) {
+        return `${FILES[f]}6`;
+      }
+    }
+    return '-';
+  }
+
+  function getOpeningName(id) {
+    const meta = (window.SF_OPENINGS_META || []).find((m) => m.id === id);
+    return meta ? meta.name.replace(/\s*\(.*?\)/, '') : id;
+  }
+
+  function lookupOpening(openingId, placement, turn, playerSide) {
+    if (!openingId || openingId === 'none') return null;
+    const allBooks = window.SF_OPENING_BOOK || {};
+    const key = `${placement} ${turn}`;
+    const isStart = placement === 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
+    if (isStart) {
+      wasInBookThisGame = false;
+    }
+
+    if (openingId === 'auto') {
+      if (isStart) {
+        lastAutoOpeningId = null;
+        lastDetectedOpeningName = '';
+      }
+
+      if (lastAutoOpeningId && allBooks[lastAutoOpeningId]?.[key]) {
+        const name = getOpeningName(lastAutoOpeningId);
+        lastDetectedOpeningName = name;
+        wasInBookThisGame = true;
+        return { ...allBooks[lastAutoOpeningId][key], openingId: lastAutoOpeningId, openingName: name };
+      }
+
+      const candidates = AUTO_PRIORITY[playerSide] || [];
+      for (const id of candidates) {
+        if (allBooks[id]?.[key]) {
+          lastAutoOpeningId = id;
+          const name = getOpeningName(id);
+          lastDetectedOpeningName = name;
+          wasInBookThisGame = true;
+          return { ...allBooks[id][key], openingId: id, openingName: name };
+        }
+      }
+      return null;
+    }
+
+    const entry = allBooks[openingId]?.[key];
+    const name = getOpeningName(openingId);
+    lastDetectedOpeningName = name;
+    if (entry) {
+      wasInBookThisGame = true;
+      return { ...entry, openingId, openingName: name };
+    }
+    return null;
+  }
+
+  function evaluateBookSafety(bookMove, engineLines) {
+    if (!bookMove) return 'none';
+    if (!engineLines || !engineLines.length) return 'active';
+
+    const top = engineLines[0];
+    if (top.scoreType === 'mate' && top.scoreVal < 0) return 'trouble';
+    if (top.scoreType === 'mate' && top.scoreVal > 0 && bookMove.uci !== top.uci) return 'trouble';
+
+    const match = engineLines.find((l) => l.uci === bookMove.uci);
+    if (match) {
+      if (match.scoreType === 'mate' && match.scoreVal < 0) return 'trouble';
+      if (top.scoreType === 'cp' && match.scoreType === 'cp') {
+        const drop = top.scoreVal - match.scoreVal;
+        const threshold = bookMove.isGambit ? 260 : 120;
+        if (drop > threshold) return 'trouble';
+      }
+    } else if (engineLines.length >= 3) {
+      const lowestTop = engineLines[engineLines.length - 1];
+      if (!bookMove.isGambit && top.scoreType === 'cp' && lowestTop.scoreType === 'cp') {
+        if (top.scoreVal - lowestTop.scoreVal > 160) return 'trouble';
+      }
+    }
+
+    return 'active';
+  }
+
+  function formatEval(line, turn) {
+    if (!line) return '0.00';
+    const sign = turn === 'w' ? 1 : -1;
+    if (line.scoreType === 'mate') {
+      const m = line.scoreVal * sign;
+      return m > 0 ? `+M${m}` : `-M${Math.abs(m)}`;
+    }
+    const pawns = (line.scoreVal * sign) / 100;
+    return (pawns > 0 ? '+' : '') + pawns.toFixed(2);
+  }
+
+  function populateHudOpeningSelect(selectEl) {
+    const side = currentPlayerSide;
+    const activeVal = side === 'w' ? settings.whiteOpening : settings.blackOpening;
+    const metas = (window.SF_OPENINGS_META || []).filter((m) => m.side === side);
+    const sig = `${side}:${metas.map((m) => m.id).join(',')}`;
+    if (selectEl.dataset.sig !== sig) {
+      selectEl.dataset.sig = sig;
+      selectEl.innerHTML =
+        '<option value="auto">Opening: Auto</option>' +
+        '<option value="none">Opening: None (Engine)</option>';
+      for (const m of metas) {
+        const opt = document.createElement('option');
+        opt.value = m.id;
+        opt.textContent = m.name.replace(/\s*\(.*?\)/, '');
+        selectEl.appendChild(opt);
+      }
+    }
+    if (selectEl.value !== activeVal) {
+      selectEl.value = activeVal || 'auto';
+    }
+  }
+
+  function ensureHud() {
+    if (hudHost) return;
+
+    hudHost = document.createElement('div');
+    hudHost.style.cssText = 'position:fixed;z-index:2147483647;top:16px;right:16px;';
+    hudShadow = hudHost.attachShadow({ mode: 'open' });
+
+    hudShadow.innerHTML = `
+      <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        .hud {
+          width: 244px;
+          background: rgba(25, 24, 22, 0.96);
+          color: #edeae4;
+          border: 1px solid #35322d;
+          border-radius: 6px;
+          font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+          font-size: 11.5px;
+          line-height: 1.35;
+          box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+          overflow: hidden;
+          user-select: none;
+          -webkit-font-smoothing: antialiased;
+        }
+        .hud-head {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          padding: 8px 11px;
+          background: #22201d;
+          border-bottom: 1px solid #33302b;
+          cursor: move;
+        }
+        .hud-brand {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+        }
+        .hud-dot {
+          width: 6px;
+          height: 6px;
+          border-radius: 50%;
+          background: #6c9e38;
+          flex-shrink: 0;
+        }
+        .hud-title {
+          font-size: 12px;
+          font-weight: 600;
+          letter-spacing: -0.01em;
+          color: #edeae4;
+        }
+        .hud-meta {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+        }
+        .depth-txt {
+          font-family: ui-monospace, SFMono-Regular, monospace;
+          font-size: 10.5px;
+          color: #8c877e;
+          font-variant-numeric: tabular-nums;
+        }
+        .collapse-btn {
+          background: transparent;
+          border: none;
+          color: #8c877e;
+          width: 16px;
+          height: 16px;
+          border-radius: 3px;
+          font-size: 13px;
+          line-height: 1;
+          cursor: pointer;
+          display: grid;
+          place-items: center;
+        }
+        .collapse-btn:hover {
+          color: #edeae4;
+          background: #2f2c27;
+        }
+        .hud-body {
+          padding: 10px 11px 9px;
+        }
+        .hud-body.hidden {
+          display: none;
+        }
+        .eval-header {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+          margin-bottom: 7px;
+        }
+        .eval-score {
+          font-size: 20px;
+          font-weight: 700;
+          letter-spacing: -0.025em;
+          font-variant-numeric: tabular-nums;
+          color: #f4f1eb;
+          line-height: 1;
+          flex-shrink: 0;
+        }
+        .status-col {
+          display: flex;
+          flex-direction: column;
+          align-items: flex-end;
+          min-width: 0;
+        }
+        .turn-line {
+          font-size: 11px;
+          font-weight: 500;
+          color: #ccc7bd;
+          white-space: nowrap;
+        }
+        .state-line {
+          font-size: 10px;
+          color: #837e75;
+          max-width: 130px;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .eval-track {
+          width: 100%;
+          height: 4px;
+          background: #33302b;
+          border-radius: 2px;
+          overflow: hidden;
+          margin-bottom: 9px;
+        }
+        .eval-fill {
+          height: 100%;
+          width: 50%;
+          background: #e8e4db;
+          border-radius: 2px;
+          transition: width 0.2s ease;
+        }
+        .select-wrap {
+          position: relative;
+          margin-bottom: 6px;
+        }
+        .opening-select {
+          width: 100%;
+          -webkit-appearance: none;
+          appearance: none;
+          background: #22201d;
+          background-image: none;
+          color: #e2dfd7;
+          border: 1px solid #33302b;
+          border-radius: 4px;
+          padding: 5px 24px 5px 8px;
+          font-size: 11px;
+          font-weight: 500;
+          outline: none;
+          cursor: pointer;
+        }
+        .opening-select::picker-icon {
+          display: none;
+        }
+        .opening-select:hover {
+          border-color: #46423c;
+        }
+        .opening-select:focus {
+          border-color: #6c9e38;
+        }
+        .select-wrap::after {
+          content: '';
+          position: absolute;
+          right: 8px;
+          top: 50%;
+          width: 9px;
+          height: 9px;
+          transform: translateY(-50%);
+          pointer-events: none;
+          background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='%238c877e'%3E%3Cpath fill-rule='evenodd' d='M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z' clip-rule='evenodd'/%3E%3C/svg%3E");
+          background-size: contain;
+          background-repeat: no-repeat;
+        }
+        .opening-note {
+          font-size: 10.5px;
+          color: #8c877e;
+          margin-bottom: 7px;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          display: none;
+        }
+        .opening-note.active { display: block; color: #d4a24c; }
+        .opening-note.trouble { display: block; color: #de8f3c; }
+        .opening-note.ended { display: block; color: #7c776f; }
+        .moves {
+          border-top: 1px solid #2e2c28;
+          padding-top: 2px;
+        }
+        .move-row {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          padding: 4px 2px;
+          border-bottom: 1px solid #282622;
+          font-size: 11.5px;
+          color: #a8a399;
+        }
+        .move-row:last-child {
+          border-bottom: none;
+        }
+        .move-row.r1 {
+          color: #edeae4;
+          font-weight: 600;
+        }
+        .move-row.r-book {
+          color: #e4bd6d;
+          font-weight: 600;
+        }
+        .move-left {
+          display: flex;
+          align-items: center;
+          gap: 7px;
+        }
+        .rank-dot {
+          width: 6px;
+          height: 6px;
+          border-radius: 50%;
+          background: #6c675f;
+          flex-shrink: 0;
+        }
+        .move-row.r-book .rank-dot { background: #d99a26; }
+        .move-row.r1 .rank-dot { background: #2f9e44; }
+        .move-row.r2 .rank-dot { background: #2b79c2; }
+        .move-row.r3 .rank-dot { background: #c94a38; }
+        .move-uci {
+          font-family: ui-monospace, SFMono-Regular, monospace;
+          font-size: 11.5px;
+        }
+        .move-eval {
+          font-family: ui-monospace, SFMono-Regular, monospace;
+          font-size: 10.5px;
+          font-variant-numeric: tabular-nums;
+          color: #98938a;
+        }
+        .move-row.r-book .move-eval {
+          color: #d4a24c;
+        }
+        .empty {
+          font-size: 11px;
+          color: #7c776f;
+          padding: 6px 0 3px;
+        }
+        .hud-wm {
+          display: flex;
+          justify-content: space-between;
+          margin-top: 7px;
+          padding-top: 6px;
+          border-top: 1px solid #2a2824;
+          font-size: 10px;
+          color: #6e6a62;
+        }
+      </style>
+      <div class="hud">
+        <div class="hud-head" id="dragHandle">
+          <div class="hud-brand">
+            <span class="hud-dot"></span>
+            <span class="hud-title">MeiChess</span>
+          </div>
+          <div class="hud-meta">
+            <span class="depth-txt" id="depthTag">d16</span>
+            <button class="collapse-btn" id="collapseBtn" title="Collapse / Expand">−</button>
+          </div>
+        </div>
+        <div class="hud-body" id="hudBody">
+          <div class="eval-header">
+            <span class="eval-score" id="evalNum">0.00</span>
+            <div class="status-col">
+              <span class="turn-line" id="turnLine">White to move</span>
+              <span class="state-line" id="stateLabel">Ready</span>
+            </div>
+          </div>
+          <div class="eval-track"><div class="eval-fill" id="evalFill"></div></div>
+          <div class="select-wrap">
+            <select class="opening-select" id="hudOpeningSelect"></select>
+          </div>
+          <div class="opening-note" id="openingBanner"></div>
+          <div class="moves" id="movesBox">
+            <div class="empty">Waiting...</div>
+          </div>
+          <div class="hud-wm">
+            <span id="modeTag">GM Style</span>
+            <span>meilaa_ck</span>
+          </div>
+        </div>
+      </div>
+    `;
+
+    document.documentElement.appendChild(hudHost);
+
+    const collapseBtn = hudShadow.getElementById('collapseBtn');
+    const hudBody = hudShadow.getElementById('hudBody');
+    collapseBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      hudCollapsed = !hudCollapsed;
+      hudBody.classList.toggle('hidden', hudCollapsed);
+      collapseBtn.textContent = hudCollapsed ? '+' : '−';
+    });
+
+    const hudSelect = hudShadow.getElementById('hudOpeningSelect');
+    hudSelect.addEventListener('change', () => {
+      if (currentPlayerSide === 'w') {
+        settings.whiteOpening = hudSelect.value;
+      } else {
+        settings.blackOpening = hudSelect.value;
+      }
+      lastAutoOpeningId = null;
+      lastDetectedOpeningName = '';
+      wasInBookThisGame = false;
+      lastHudRenderKey = '';
+      lastArrowRenderKey = '';
+      chrome.storage.local.set({ sfSettings: settings });
+      tick();
+    });
+
+    const handle = hudShadow.getElementById('dragHandle');
+    let dragOffset = null;
+    handle.addEventListener('mousedown', (e) => {
+      if (e.target === collapseBtn) return;
+      const r = hudHost.getBoundingClientRect();
+      dragOffset = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+    });
+    window.addEventListener('mousemove', (e) => {
+      if (!dragOffset) return;
+      const left = Math.max(8, Math.min(window.innerWidth - 252, e.clientX - dragOffset.dx));
+      const top = Math.max(8, Math.min(window.innerHeight - 60, e.clientY - dragOffset.dy));
+      hudHost.style.right = 'auto';
+      hudHost.style.left = `${left}px`;
+      hudHost.style.top = `${top}px`;
+    });
+    window.addEventListener('mouseup', () => {
+      dragOffset = null;
+    });
+  }
+
+  function updateHud(visible) {
+    ensureHud();
+    const shouldShow = visible && settings.showHud;
+    hudHost.style.display = shouldShow ? 'block' : 'none';
+    if (!shouldShow) return;
+
+    populateHudOpeningSelect(hudShadow.getElementById('hudOpeningSelect'));
+
+    const activeOpeningId = currentPlayerSide === 'w' ? settings.whiteOpening : settings.blackOpening;
+    const hudKey = [
+      currentPlayerSide,
+      lastTurn,
+      settings.style,
+      settings.multiPv,
+      settings.depth,
+      activeOpeningId,
+      lastDetectedOpeningName,
+      wasInBookThisGame,
+      bookStatus,
+      currentBookMove?.uci || '',
+      engineStateText,
+      currentLines.map((l) => `${l.rank}:${l.uci}:${l.scoreType}:${l.scoreVal}:${l.depth}`).join('|'),
+    ].join('~');
+
+    if (hudKey === lastHudRenderKey) return;
+    lastHudRenderKey = hudKey;
+
+    const banner = hudShadow.getElementById('openingBanner');
+    banner.className = 'opening-note';
+    banner.title = '';
+    if (activeOpeningId && activeOpeningId !== 'none') {
+      if (bookStatus === 'active' && currentBookMove) {
+        banner.classList.add('active');
+        banner.title = `${currentBookMove.openingName} — ${currentBookMove.lineName}`;
+        banner.textContent = activeOpeningId === 'auto'
+          ? `Auto · ${currentBookMove.openingName}`
+          : currentBookMove.lineName;
+      } else if (bookStatus === 'trouble') {
+        banner.classList.add('trouble');
+        const name = currentBookMove?.openingName || 'Opening';
+        banner.textContent = `${name} risk · Stockfish`;
+      } else {
+        banner.classList.add('ended');
+        if (wasInBookThisGame && lastDetectedOpeningName) {
+          banner.textContent = `Out of ${lastDetectedOpeningName} · Stockfish`;
+        } else if (activeOpeningId !== 'auto' && lastDetectedOpeningName) {
+          banner.textContent = `${lastDetectedOpeningName} mismatch · Stockfish`;
+        } else {
+          banner.textContent = 'Out of book · Stockfish';
+        }
+      }
+    }
+
+    hudShadow.getElementById('modeTag').textContent = settings.style === 'gm' ? 'GM Style' : 'Pure Engine';
+    const topDepth = currentLines[0]?.depth || settings.depth;
+    hudShadow.getElementById('depthTag').textContent = `d${topDepth}`;
+    const sideText = currentPlayerSide === 'w' ? 'White' : 'Black';
+    hudShadow.getElementById('turnLine').textContent = `${sideText} · ${lastTurn === currentPlayerSide ? 'Your turn' : 'Waiting'}`;
+    hudShadow.getElementById('stateLabel').textContent = engineStateText;
+
+    const topLine = currentLines[0];
+    const evalFill = hudShadow.getElementById('evalFill');
+    const evalNum = hudShadow.getElementById('evalNum');
+
+    if (topLine) {
+      const sign = lastTurn === 'w' ? 1 : -1;
+      const whiteVal = topLine.scoreVal * sign;
+      let pct = 50;
+      if (topLine.scoreType === 'mate') {
+        pct = whiteVal > 0 ? 96 : 4;
+      } else {
+        const cp = Math.max(-900, Math.min(900, whiteVal));
+        pct = 50 + (cp / 900) * 46;
+      }
+      evalFill.style.width = `${pct.toFixed(1)}%`;
+      evalNum.textContent = formatEval(topLine, lastTurn);
+    }
+
+    const movesBox = hudShadow.getElementById('movesBox');
+    const rows = [];
+
+    if (bookStatus === 'active' && currentBookMove) {
+      const from = currentBookMove.uci.slice(0, 2);
+      const to = currentBookMove.uci.slice(2, 4);
+      rows.push(`
+        <div class="move-row r-book">
+          <div class="move-left">
+            <span class="rank-dot"></span>
+            <span class="move-uci">${currentBookMove.san} (${from}–${to})</span>
+          </div>
+          <span class="move-eval">Book</span>
+        </div>
+      `);
+    }
+
+    for (const line of currentLines.slice(0, settings.multiPv)) {
+      const from = line.uci.slice(0, 2);
+      const to = line.uci.slice(2, 4);
+      const promo = line.uci.length > 4 ? `=${line.uci[4].toUpperCase()}` : '';
+      rows.push(`
+        <div class="move-row r${line.rank}">
+          <div class="move-left">
+            <span class="rank-dot"></span>
+            <span class="move-uci">${from}–${to}${promo}</span>
+          </div>
+          <span class="move-eval">${formatEval(line, lastTurn)}</span>
+        </div>
+      `);
+    }
+
+    movesBox.innerHTML = rows.length ? rows.join('') : `<div class="empty">${engineStateText}</div>`;
+  }
+
+  function ensureOverlay(board) {
+    const rect = board.getBoundingClientRect();
+    if (!svgOverlay) {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 800 800');
+      svg.setAttribute('preserveAspectRatio', 'none');
+      svg.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483646;';
+
+      const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      g.setAttribute('id', 'sf-ext-arrows');
+      svg.appendChild(g);
+
+      const wm = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      wm.setAttribute('x', '792');
+      wm.setAttribute('y', '792');
+      wm.setAttribute('text-anchor', 'end');
+      wm.setAttribute('fill', 'rgba(255,255,255,0.28)');
+      wm.setAttribute('font-size', '13');
+      wm.setAttribute('font-family', 'system-ui, sans-serif');
+      wm.setAttribute('font-weight', '600');
+      wm.textContent = 'meilaa_ck';
+      svg.appendChild(wm);
+
+      document.documentElement.appendChild(svg);
+      svgOverlay = svg;
+      console.info('[MeiChess] Loaded — Made by meilaa_ck');
+    }
+
+    const visible = rect.width >= 80 && rect.height >= 80 && settings.enabled;
+    const rectKey = `${visible}:${Math.round(rect.left)}:${Math.round(rect.top)}:${Math.round(rect.width)}:${Math.round(rect.height)}`;
+    if (rectKey !== lastRectKey) {
+      lastRectKey = rectKey;
+      svgOverlay.style.display = visible ? 'block' : 'none';
+      if (visible) {
+        svgOverlay.style.left = `${rect.left}px`;
+        svgOverlay.style.top = `${rect.top}px`;
+        svgOverlay.style.width = `${rect.width}px`;
+        svgOverlay.style.height = `${rect.height}px`;
+      }
+    }
+
+    updateHud(rect.width >= 80 && rect.height >= 80 && settings.enabled);
+    return svgOverlay;
+  }
+
+  function squareToCenter(sq, orientation) {
+    const f = FILES.indexOf(sq[0]);
+    const r = RANKS.indexOf(sq[1]);
+    const xIdx = orientation === 'w' ? f : 7 - f;
+    const yIdx = orientation === 'w' ? r : 7 - r;
+    return { x: xIdx * 100 + 50, y: yIdx * 100 + 50 };
+  }
+
+  /**
+   * Builds a clean unified polygon arrow path (no <marker> or SVG <filter> needed,
+   * so vertical & horizontal moves like e2e4 or O-O render reliably in Chromium).
+   */
+  function buildArrowPath(x1, y1, x2, y2, shaftW, headW, headLen) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.hypot(dx, dy);
+    if (len < 10) return '';
+
+    const ux = dx / len;
+    const uy = dy / len;
+    const px = -uy;
+    const py = ux;
+
+    const startOffset = 15;
+    const endOffset = 10;
+    const usableLen = Math.max(20, len - startOffset - endOffset);
+    const actualHeadLen = Math.min(headLen, usableLen * 0.45);
+
+    const sx = x1 + ux * startOffset;
+    const sy = y1 + uy * startOffset;
+    const tx = x2 - ux * endOffset;
+    const ty = y2 - uy * endOffset;
+    const bx = tx - ux * actualHeadLen;
+    const by = ty - uy * actualHeadLen;
+
+    const sw = shaftW / 2;
+    const hw = headW / 2;
+
+    const pts = [
+      [sx + px * sw, sy + py * sw],
+      [bx + px * sw, by + py * sw],
+      [bx + px * hw, by + py * hw],
+      [tx, ty],
+      [bx - px * hw, by - py * hw],
+      [bx - px * sw, by - py * sw],
+      [sx - px * sw, sy - py * sw],
+    ];
+
+    return 'M ' + pts.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join(' L ') + ' Z';
+  }
+
+  function appendArrowPath(group, uci, orientation, { fill, shaftW, headW, headLen, opacity }) {
+    const p1 = squareToCenter(uci.slice(0, 2), orientation);
+    const p2 = squareToCenter(uci.slice(2, 4), orientation);
+    const d = buildArrowPath(p1.x, p1.y, p2.x, p2.y, shaftW, headW, headLen);
+    if (!d) return;
+
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', d);
+    path.setAttribute('fill', fill);
+    path.setAttribute('fill-opacity', opacity);
+    path.setAttribute('stroke', 'rgba(16, 15, 13, 0.28)');
+    path.setAttribute('stroke-width', '1.4');
+    path.setAttribute('stroke-linejoin', 'round');
+    group.appendChild(path);
+  }
+
+  function renderArrows(lines, orientation) {
+    if (!boardRef) return;
+    const svg = ensureOverlay(boardRef);
+
+    const arrowKey = [
+      settings.enabled,
+      orientation,
+      settings.multiPv,
+      bookStatus,
+      currentBookMove?.uci || '',
+      lines.slice(0, settings.multiPv).map((l) => `${l.rank}:${l.uci}`).join(','),
+    ].join('|');
+
+    if (arrowKey === lastArrowRenderKey) return;
+    lastArrowRenderKey = arrowKey;
+
+    const group = svg.querySelector('#sf-ext-arrows');
+    group.innerHTML = '';
+    if (!settings.enabled) return;
+
+    const styles = [
+      { fill: '#2f9e44', shaftW: 13.5, headW: 33, headLen: 27, opacity: '0.86' },
+      { fill: '#2b79c2', shaftW: 10.5, headW: 26, headLen: 22, opacity: '0.68' },
+      { fill: '#c94a38', shaftW: 8.5, headW: 22, headLen: 19, opacity: '0.60' },
+    ];
+
+    const arrows = [];
+    const seenUci = new Set();
+
+    if (bookStatus === 'active' && currentBookMove) {
+      arrows.push({
+        uci: currentBookMove.uci,
+        fill: '#d99a26',
+        shaftW: 13.5,
+        headW: 33,
+        headLen: 27,
+        opacity: '0.88',
+      });
+      seenUci.add(currentBookMove.uci);
+    }
+
+    const maxEngineArrows = bookStatus === 'active' && currentBookMove
+      ? Math.max(0, settings.multiPv - 1)
+      : settings.multiPv;
+
+    for (const line of lines) {
+      if (arrows.length >= settings.multiPv) break;
+      if (seenUci.has(line.uci)) continue;
+      if (bookStatus === 'active' && currentBookMove && maxEngineArrows === 0) break;
+      seenUci.add(line.uci);
+      const styleIdx = Math.min(2, arrows.length);
+      arrows.push({ uci: line.uci, ...styles[styleIdx] });
+    }
+
+    // Draw secondary arrows underneath so the primary arrow stays clean on top
+    for (const item of arrows.reverse()) {
+      appendArrowPath(group, item.uci, orientation, item);
+    }
+  }
+
+  function tick() {
+    const board = findBoard();
+    if (!board) {
+      if (svgOverlay) svgOverlay.style.display = 'none';
+      if (hudHost) hudHost.style.display = 'none';
+      lastRectKey = '';
+      return;
+    }
+    boardRef = board;
+
+    const grid = isLichess() ? readLichessBoard(board) : readChessComBoard(board);
+    if (!grid) {
+      // Transient animation/loading frame: keep existing overlay synced without clearing arrows!
+      ensureOverlay(board);
+      return;
+    }
+
+    const placement = gridToPlacement(grid);
+    const orientation = getOrientation(board);
+    const playerSide = settings.side === 'auto' ? orientation : settings.side;
+    currentPlayerSide = playerSide;
+
+    let turn = lastTurn;
+    if (!lastBoardKey) {
+      lastEpSquare = '-';
+      turn = detectTurn(board, placement, null, grid);
+    } else if (placement !== lastBoardKey) {
+      lastEpSquare = detectEnPassant(prevGrid, grid);
+      turn = detectTurn(board, placement, prevGrid, grid);
+    } else {
+      turn = detectTurn(board, placement, null, grid);
+    }
+
+    lastTurn = turn;
+    lastBoardKey = placement;
+    prevGrid = grid;
+
+    if (!settings.enabled) {
+      currentLines = [];
+      currentBookMove = null;
+      bookStatus = 'none';
+      renderArrows([], orientation);
+      return;
+    }
+
+    if (turn !== playerSide) {
+      engineStateText = 'Opponent turn';
+      currentLines = [];
+      currentBookMove = null;
+      bookStatus = 'none';
+      renderArrows([], orientation);
+      if (lastSentFen) {
+        lastSentFen = '';
+        chrome.runtime.sendMessage({ type: 'STOP' }).catch(() => {});
+      }
+      return;
+    }
+
+    const castling = computeCastling(grid);
+    const fen = `${placement} ${turn} ${castling} ${lastEpSquare} 0 1`;
+
+    const activeOpeningId = playerSide === 'w' ? settings.whiteOpening : settings.blackOpening;
+    currentBookMove = lookupOpening(activeOpeningId, placement, turn, playerSide);
+
+    if (fen !== lastSentFen) {
+      const fenChanged = !lastSentFen || lastSentFen.split(' ')[0] !== placement;
+      lastSentFen = fen;
+      lastAnalyzeSentAt = Date.now();
+      if (fenChanged) {
+        currentLines = [];
+      }
+      bookStatus = currentBookMove
+        ? evaluateBookSafety(currentBookMove, currentLines)
+        : activeOpeningId !== 'none'
+          ? 'ended'
+          : 'none';
+      engineStateText = 'Thinking...';
+      renderArrows(currentLines, orientation);
+      chrome.runtime.sendMessage({
+        type: 'ANALYZE',
+        fen,
+        multiPv: settings.multiPv,
+        depth: settings.depth,
+        style: settings.style,
+      }).catch(() => {});
+    } else {
+      if (!currentLines.length && Date.now() - lastAnalyzeSentAt > 3500) {
+        lastAnalyzeSentAt = Date.now();
+        engineStateText = 'Retrying...';
+        chrome.runtime.sendMessage({
+          type: 'ANALYZE',
+          fen,
+          multiPv: settings.multiPv,
+          depth: settings.depth,
+          style: settings.style,
+        }).catch(() => {});
+      }
+      bookStatus = currentBookMove
+        ? evaluateBookSafety(currentBookMove, currentLines)
+        : activeOpeningId !== 'none'
+          ? 'ended'
+          : 'none';
+      renderArrows(currentLines, orientation);
+    }
+  }
+
+  chrome.runtime.onMessage.addListener((msg) => {
+    if (msg.type === 'SETTINGS_SYNC' && msg.sfSettings) {
+      applySettingsUpdate(msg.sfSettings);
+      return;
+    }
+    if (msg.type === 'ENGINE_STATUS') {
+      engineStateText = msg.text || engineStateText;
+      if (msg.state === 'ready' && lastSentFen && !currentLines.length) {
+        lastSentFen = '';
+      }
+      if (boardRef) ensureOverlay(boardRef);
+      return;
+    }
+    if (msg.type === 'COACH_UPDATE' && msg.fen === lastSentFen) {
+      currentLines = msg.lines || [];
+      const activeOpeningId = currentPlayerSide === 'w' ? settings.whiteOpening : settings.blackOpening;
+      bookStatus = currentBookMove
+        ? evaluateBookSafety(currentBookMove, currentLines)
+        : activeOpeningId !== 'none'
+          ? 'ended'
+          : 'none';
+      engineStateText = 'Ready';
+      if (boardRef) {
+        renderArrows(currentLines, getOrientation(boardRef));
+      }
+    }
+  });
+
+  window.addEventListener('scroll', () => { if (boardRef) ensureOverlay(boardRef); }, { passive: true });
+  window.addEventListener('resize', () => { if (boardRef) ensureOverlay(boardRef); }, { passive: true });
+  setInterval(tick, 180);
+})();

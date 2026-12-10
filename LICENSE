@@ -1,0 +1,22 @@
+MeiChess — Stockfish 19 Live Analysis Overlay
+Copyright (c) 2026 meilaa_ck
+
+This project is open source and owned by meilaa_ck.
+
+License Terms:
+Because MeiChess bundles Stockfish 19 WASM (GNU General Public License v3.0),
+this project is distributed under the GNU General Public License v3.0 (GPL-3.0).
+You may copy, distribute, and modify the software provided that you track
+changes/dates in source files and keep any modifications open source under GPL-3.0.
+Full GPL-3.0 license text: https://www.gnu.org/licenses/gpl-3.0.txt
+
+Educational Use Only Disclaimer:
+This software is created strictly for educational, study, and local chess
+analysis purposes ONLY. Do not use this tool to gain an unfair advantage or
+cheat in rated or competitive online games. The author (meilaa_ck) is not
+responsible for any misuse or platform account penalties.
+
+Author & Contact:
+- Author: meilaa_ck
+- TikTok: meilaa_ck
+- Discord: meilaa_ck

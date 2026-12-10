@@ -1,0 +1,105 @@
+// Service worker bridge between the chess tab (content.js) and the Stockfish offscreen worker.
+// Keeps tabId in session storage because MV3 suspends idle service workers after ~30s.
+
+let creatingOffscreen = null;
+let lastTabId = null;
+let latestAnalyze = null;
+
+async function ensureOffscreen() {
+  const contexts = await chrome.runtime.getContexts({
+    contextTypes: ['OFFSCREEN_DOCUMENT'],
+    documentUrls: [chrome.runtime.getURL('offscreen.html')],
+  });
+  if (contexts.length > 0) {
+    return;
+  }
+
+  if (creatingOffscreen) {
+    await creatingOffscreen;
+    return;
+  }
+
+  creatingOffscreen = chrome.offscreen.createDocument({
+    url: 'offscreen.html',
+    reasons: ['WORKERS'],
+    justification: 'Run Stockfish 19 WASM Web Worker outside page CSP.',
+  });
+
+  try {
+    await creatingOffscreen;
+  } finally {
+    creatingOffscreen = null;
+  }
+}
+
+function dispatchToOffscreen(payload) {
+  // Ignore errors here when offscreen.js is still booting; OFFSCREEN_READY will flush latestAnalyze.
+  return chrome.runtime.sendMessage(payload).catch(() => {});
+}
+
+async function resolveTabId() {
+  if (lastTabId !== null) return lastTabId;
+  try {
+    const res = await chrome.storage.session.get(['lastTabId']);
+    if (res?.lastTabId) {
+      lastTabId = res.lastTabId;
+      return lastTabId;
+    }
+  } catch {
+    // Session storage might be unavailable in older Chromium builds.
+  }
+  return null;
+}
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg.type === 'ANALYZE') {
+    if (sender.tab?.id) {
+      lastTabId = sender.tab.id;
+      chrome.storage.session?.set({ lastTabId }).catch(() => {});
+    }
+
+    latestAnalyze = {
+      target: 'offscreen',
+      type: 'ANALYZE',
+      fen: msg.fen,
+      multiPv: msg.multiPv,
+      depth: msg.depth,
+      style: msg.style || 'gm',
+    };
+
+    ensureOffscreen()
+      .then(() => dispatchToOffscreen(latestAnalyze))
+      .then(() => sendResponse({ ok: true }))
+      .catch((err) => sendResponse({ ok: false, error: err.message }));
+    return true;
+  }
+
+  if (msg.type === 'STOP') {
+    latestAnalyze = null;
+    chrome.runtime.getContexts({
+      contextTypes: ['OFFSCREEN_DOCUMENT'],
+      documentUrls: [chrome.runtime.getURL('offscreen.html')],
+    }).then((contexts) => {
+      if (contexts.length > 0) {
+        dispatchToOffscreen({ target: 'offscreen', type: 'STOP' });
+      }
+    }).catch(() => {});
+    return false;
+  }
+
+  if (msg.target === 'background' && msg.type === 'OFFSCREEN_READY') {
+    if (latestAnalyze) {
+      dispatchToOffscreen(latestAnalyze);
+    }
+    return false;
+  }
+
+  if (msg.target === 'background' && (msg.type === 'COACH_UPDATE' || msg.type === 'ENGINE_STATUS')) {
+    resolveTabId().then((tabId) => {
+      if (tabId !== null) {
+        chrome.tabs.sendMessage(tabId, msg).catch(() => {});
+      }
+    });
+    return false;
+  }
+});
