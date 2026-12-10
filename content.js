@@ -60,6 +60,7 @@
   let lastSentFen = '';
   let lastAnalyzeSentAt = 0;
   let currentLines = [];
+  let currentSfLine = null;
   let currentBookMove = null;
   let polyglotBookResult = null;
   let cloudBookResult = null;
@@ -933,6 +934,10 @@
           color: #e4bd6d;
           font-weight: 600;
         }
+        .move-row.r-elo {
+          color: #d8b4fe;
+          font-weight: 600;
+        }
         .move-left {
           display: flex;
           align-items: center;
@@ -946,6 +951,7 @@
           flex-shrink: 0;
         }
         .move-row.r-book .rank-dot { background: #d99a26; }
+        .move-row.r-elo .rank-dot { background: #a855f7; }
         .move-row.r1 .rank-dot { background: #2f9e44; }
         .move-row.r2 .rank-dot { background: #2b79c2; }
         .move-row.r3 .rank-dot { background: #c94a38; }
@@ -1091,6 +1097,7 @@
       currentTrapTip,
       currentThreatUci,
       lastClassifiedMove ? `${lastClassifiedMove.toSq}:${lastClassifiedMove.code}` : '',
+      currentSfLine ? `${currentSfLine.uci}:${currentSfLine.scoreVal}` : '',
       engineStateText,
       currentLines.map((l) => `${l.rank}:${l.uci}:${l.scoreType}:${l.scoreVal}:${l.depth}`).join('|'),
     ].join('~');
@@ -1171,7 +1178,7 @@
     hudShadow.getElementById('turnLine').textContent = `${sideText} · ${lastTurn === currentPlayerSide ? 'Your turn' : 'Waiting'}`;
     hudShadow.getElementById('stateLabel').textContent = engineStateText;
 
-    const topLine = currentLines[0];
+    const topLine = currentSfLine || currentLines[0];
     const evalFill = hudShadow.getElementById('evalFill');
     const evalNum = hudShadow.getElementById('evalNum');
 
@@ -1214,19 +1221,61 @@
       `);
     }
 
-    for (const line of currentLines.slice(0, settings.multiPv)) {
-      const from = line.uci.slice(0, 2);
-      const to = line.uci.slice(2, 4);
-      const promo = line.uci.length > 4 ? `=${line.uci[4].toUpperCase()}` : '';
-      rows.push(`
-        <div class="move-row r${line.rank}">
-          <div class="move-left">
-            <span class="rank-dot"></span>
-            <span class="move-uci">${from}–${to}${promo}</span>
+    if (eloVal < 3200 && currentLines.length > 0) {
+      const eloLine = currentLines[0];
+      const sfLine = currentSfLine;
+      const eFrom = eloLine.uci.slice(0, 2);
+      const eTo = eloLine.uci.slice(2, 4);
+      const ePromo = eloLine.uci.length > 4 ? `=${eloLine.uci[4].toUpperCase()}` : '';
+
+      if (sfLine && sfLine.uci !== eloLine.uci) {
+        const sFrom = sfLine.uci.slice(0, 2);
+        const sTo = sfLine.uci.slice(2, 4);
+        const sPromo = sfLine.uci.length > 4 ? `=${sfLine.uci[4].toUpperCase()}` : '';
+        rows.push(`
+          <div class="move-row r-elo">
+            <div class="move-left">
+              <span class="rank-dot"></span>
+              <span class="move-uci">${eFrom}–${eTo}${ePromo}</span>
+            </div>
+            <span class="move-eval">Elo ${eloVal}</span>
           </div>
-          <span class="move-eval">${formatEval(line, lastTurn)}</span>
-        </div>
-      `);
+          <div class="move-row r1">
+            <div class="move-left">
+              <span class="rank-dot"></span>
+              <span class="move-uci">${sFrom}–${sTo}${sPromo}</span>
+            </div>
+            <span class="move-eval">${formatEval(sfLine, lastTurn)} · SF</span>
+          </div>
+        `);
+      } else {
+        const refLine = sfLine || eloLine;
+        const tag = sfLine ? `${formatEval(refLine, lastTurn)} · Match` : `Elo ${eloVal}`;
+        rows.push(`
+          <div class="move-row ${sfLine ? 'r1' : 'r-elo'}">
+            <div class="move-left">
+              <span class="rank-dot"></span>
+              <span class="move-uci">${eFrom}–${eTo}${ePromo}</span>
+            </div>
+            <span class="move-eval">${tag}</span>
+          </div>
+        `);
+      }
+    } else {
+      for (const line of currentLines.slice(0, settings.multiPv)) {
+        const from = line.uci.slice(0, 2);
+        const to = line.uci.slice(2, 4);
+        const promo = line.uci.length > 4 ? `=${line.uci[4].toUpperCase()}` : '';
+        rows.push(`
+          <div class="move-row r${line.rank}">
+            <div class="move-left">
+              <span class="rank-dot"></span>
+              <span class="move-uci">${from}–${to}${promo}</span>
+            </div>
+            <span class="move-eval">${formatEval(line, lastTurn)}</span>
+          </div>
+        `);
+      }
     }
 
     movesBox.innerHTML = rows.length ? rows.join('') : `<div class="empty">${engineStateText}</div>`;
@@ -1461,14 +1510,17 @@
     if (!boardRef) return;
     const svg = ensureOverlay(boardRef);
 
+    const eloVal = Number(settings.elo) || 3200;
     const arrowKey = [
       settings.enabled,
       settings.threatArrow,
       settings.moveClassify,
+      eloVal,
       orientation,
       settings.multiPv,
       bookStatus,
       currentBookMove?.uci || '',
+      currentSfLine?.uci || '',
       currentThreatUci,
       lastClassifiedMove ? `${lastClassifiedMove.toSq}:${lastClassifiedMove.code}` : '',
       lines.slice(0, settings.multiPv).map((l) => `${l.rank}:${l.uci}`).join(','),
@@ -1505,17 +1557,47 @@
       seenUci.add(currentBookMove.uci);
     }
 
-    const maxEngineArrows = bookStatus === 'active' && currentBookMove
-      ? Math.max(0, settings.multiPv - 1)
-      : settings.multiPv;
+    if (eloVal < 3200 && lines.length > 0) {
+      // Elo-limited mode: Purple = chosen Elo move, Green = Stockfish Max; merged into 1 arrow if identical.
+      const eloLine = lines[0];
+      const sfLine = currentSfLine;
+      const sameMove = sfLine && sfLine.uci === eloLine.uci;
 
-    for (const line of lines) {
-      if (arrows.length >= settings.multiPv) break;
-      if (seenUci.has(line.uci)) continue;
-      if (bookStatus === 'active' && currentBookMove && maxEngineArrows === 0) break;
-      seenUci.add(line.uci);
-      const styleIdx = Math.min(2, arrows.length);
-      arrows.push({ uci: line.uci, ...styles[styleIdx] });
+      if (sameMove) {
+        if (!seenUci.has(sfLine.uci)) {
+          seenUci.add(sfLine.uci);
+          arrows.push({ uci: sfLine.uci, ...styles[0] });
+        }
+      } else {
+        if (eloLine && !seenUci.has(eloLine.uci)) {
+          seenUci.add(eloLine.uci);
+          arrows.push({
+            uci: eloLine.uci,
+            fill: '#a855f7',
+            shaftW: 13,
+            headW: 31,
+            headLen: 26,
+            opacity: '0.86',
+          });
+        }
+        if (sfLine && !seenUci.has(sfLine.uci)) {
+          seenUci.add(sfLine.uci);
+          arrows.push({ uci: sfLine.uci, ...styles[0] });
+        }
+      }
+    } else {
+      const maxEngineArrows = bookStatus === 'active' && currentBookMove
+        ? Math.max(0, settings.multiPv - 1)
+        : settings.multiPv;
+
+      for (const line of lines) {
+        if (arrows.length >= settings.multiPv) break;
+        if (seenUci.has(line.uci)) continue;
+        if (bookStatus === 'active' && currentBookMove && maxEngineArrows === 0) break;
+        seenUci.add(line.uci);
+        const styleIdx = Math.min(2, arrows.length);
+        arrows.push({ uci: line.uci, ...styles[styleIdx] });
+      }
     }
 
     // Draw opponent's red Threat Arrow beneath player arrows so warnings never obscure best moves.
@@ -1624,6 +1706,7 @@
 
       engineStateText = 'Opponent turn';
       currentLines = [];
+      currentSfLine = null;
       currentBookMove = null;
       polyglotBookResult = null;
       cloudBookResult = null;
@@ -1648,6 +1731,7 @@
       lastAnalyzeSentAt = Date.now();
       if (fenChanged) {
         currentLines = [];
+        currentSfLine = null;
         polyglotBookResult = null;
         cloudBookResult = null;
         currentThreatUci = '';
@@ -1772,18 +1856,33 @@
       }
       return;
     }
+    if (msg.type === 'SF_BEST_UPDATE' && msg.fen === lastSentFen) {
+      currentSfLine = msg.sfLine || null;
+      if (currentSfLine && prevPlayerSnapshot?.placement === lastBoardKey) {
+        const toCp = (l) => l.scoreType === 'mate' ? (l.scoreVal > 0 ? 10000 : -10000) : l.scoreVal;
+        prevPlayerSnapshot.bestUci = currentSfLine.uci;
+        prevPlayerSnapshot.bestCp = toCp(currentSfLine);
+      }
+      if (boardRef) renderArrows(currentLines, getOrientation(boardRef));
+      return;
+    }
     if (msg.type === 'COACH_UPDATE' && msg.fen === lastSentFen) {
       currentLines = msg.lines || [];
+      if (msg.sfLine) {
+        currentSfLine = msg.sfLine;
+      } else if ((Number(settings.elo) || 3200) >= 3200 && currentLines.length > 0) {
+        currentSfLine = currentLines[0];
+      }
       if (currentLines.length > 0 && lastBoardKey) {
-        const l1 = currentLines[0];
+        const evalRef = currentSfLine || currentLines[0];
         const l2 = currentLines[1];
         const toCp = (l) => l.scoreType === 'mate' ? (l.scoreVal > 0 ? 10000 : -10000) : l.scoreVal;
         prevPlayerSnapshot = {
           placement: lastBoardKey,
           fen: lastSentFen,
           bookUci: currentBookMove?.uci || prevPlayerSnapshot?.bookUci || '',
-          bestUci: l1.uci,
-          bestCp: toCp(l1),
+          bestUci: evalRef.uci,
+          bestCp: toCp(evalRef),
           secondCp: l2 ? toCp(l2) : null,
         };
       }

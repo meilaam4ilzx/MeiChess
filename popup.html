@@ -299,8 +299,35 @@
     }
 
     .elo-val.limited {
-      color: #d4a24c;
+      color: #c084fc;
     }
+
+    .elo-legend {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 6px;
+      padding-top: 5px;
+      border-top: 1px solid var(--border);
+      font-size: 10px;
+      color: var(--text-secondary);
+    }
+
+    .elo-leg-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .leg-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .leg-dot.purple { background: #a855f7; }
+    .leg-dot.green { background: #2f9e44; }
 
     input[type="range"].elo-slider {
       width: 100%;
@@ -405,6 +432,9 @@
         <span>1200</span>
         <span>2000</span>
         <span>Max</span>
+      </div>
+      <div class="elo-legend" id="eloLegend">
+        <span class="elo-leg-item"><span class="leg-dot green"></span><span>Stockfish Max (1 arrow)</span></span>
       </div>
     </div>
 

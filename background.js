@@ -134,7 +134,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     msg.type === 'ENGINE_STATUS' ||
     msg.type === 'BOOK_RESULT' ||
     msg.type === 'THREAT_UPDATE' ||
-    msg.type === 'MOVE_CLASSIFIED'
+    msg.type === 'MOVE_CLASSIFIED' ||
+    msg.type === 'SF_BEST_UPDATE'
   )) {
     resolveTabId().then((tabId) => {
       if (tabId !== null) {

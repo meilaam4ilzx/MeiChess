@@ -33,15 +33,21 @@ const manageBooksBtn = document.getElementById('manageBooksBtn');
 const binStatusEl = document.getElementById('binStatus');
 const eloSlider = document.getElementById('eloSlider');
 const eloValEl = document.getElementById('eloVal');
+const eloLegendEl = document.getElementById('eloLegend');
 
 function renderEloLabel(elo) {
   const val = Number(elo) || 3200;
   if (val >= 3200) {
     eloValEl.textContent = 'Max (Stockfish 19)';
     eloValEl.classList.remove('limited');
+    eloLegendEl.innerHTML =
+      '<span class="elo-leg-item"><span class="leg-dot green"></span><span>Stockfish Max (1 arrow)</span></span>';
   } else {
     eloValEl.textContent = `Elo ${val}`;
     eloValEl.classList.add('limited');
+    eloLegendEl.innerHTML =
+      `<span class="elo-leg-item"><span class="leg-dot purple"></span><span>Elo ${val}</span></span>` +
+      '<span class="elo-leg-item"><span class="leg-dot green"></span><span>Stockfish (1 if same)</span></span>';
   }
 }
 

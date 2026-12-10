@@ -320,11 +320,12 @@ function startSearch({
 
   const isMax = currentElo >= 3200;
   const isSubNative = currentElo < 1320;
+  const isNativeLimited = !isMax && !isSubNative; // 1320..3100
 
   const effectiveDepth = isMax
     ? depth
     : isSubNative
-      ? 5
+      ? Math.min(depth, 8)
       : Math.min(depth, currentElo < 1700 ? 8 : currentElo < 2300 ? 11 : 14);
   currentTargetDepth = effectiveDepth;
 
@@ -336,12 +337,13 @@ function startSearch({
   currentSearchMultiPv = searchMultiPv;
 
   const targetHash = currentTurbo ? 128 : 32;
-  const baseTime = effectiveDepth >= 20 ? 5500 : effectiveDepth >= 16 ? 3000 : isSubNative ? 400 : 1200;
+  const baseTime = effectiveDepth >= 20 ? 5500 : effectiveDepth >= 16 ? 3000 : isSubNative ? 650 : 1200;
   const moveTime = isMax && currentTurbo ? Math.round(baseTime * 1.5) : baseTime;
 
-  const wantLimit = !isMax;
+  // Under 1320 we run full-strength MultiPV=10 at depth 8 so we get BOTH true Stockfish #1 and Elo 400..1300 in one search.
+  const wantLimit = isNativeLimited;
   const wantUciElo = wantLimit ? Math.max(1320, Math.min(3190, currentElo)) : 3190;
-  const wantSkill = isSubNative ? 0 : 20;
+  const wantSkill = 20;
 
   clearWatchdog();
   searchWatchdog = setTimeout(() => {
@@ -381,6 +383,15 @@ function startSearch({
   }
   worker.postMessage(`position fen ${fen}`);
   worker.postMessage(`go depth ${effectiveDepth} movetime ${moveTime}`);
+
+  if (isNativeLimited) {
+    enqueueAuxTask({
+      kind: 'sf_best',
+      fen,
+      searchFen: fen,
+      depth: Math.min(12, depth),
+    });
+  }
 }
 
 function emitUpdate(isFinal = false, bestMoveUci = '') {
@@ -399,9 +410,13 @@ function emitUpdate(isFinal = false, bestMoveUci = '') {
   }
 
   let lines;
+  let sfLine = null;
   if (currentElo >= 3200) {
     lines = rankLines(rawSorted);
+    sfLine = lines[0] || null;
   } else if (currentElo < 1320) {
+    const sfRanked = rankLines(rawSorted);
+    sfLine = sfRanked[0] || null;
     lines = pickEloCalibratedLines(rawSorted, currentElo, currentFen);
   } else if (bestMoveUci && bestMoveUci !== '(none)') {
     // Stockfish UCI_LimitStrength emits the calibrated move in `bestmove`; promote it to #1.
@@ -423,6 +438,7 @@ function emitUpdate(isFinal = false, bestMoveUci = '') {
     type: 'COACH_UPDATE',
     fen: currentFen,
     lines,
+    sfLine,
     isFinal,
   });
 }
@@ -519,6 +535,11 @@ function enqueueAuxTask(task) {
     return;
   }
   if (auxBusy) {
+    // Don't interrupt an in-flight `sf_best` search on the same FEN if a threat probe arrives right after.
+    if (task.kind === 'threat' && auxCurrentTask?.kind === 'sf_best' && auxCurrentTask.fen === task.fen) {
+      auxQueuedTask = task;
+      return;
+    }
     auxQueuedTask = task;
     if (!auxStopSent) {
       auxStopSent = true;
@@ -537,8 +558,8 @@ function runAuxTask(task) {
   auxLatestScore = null;
 
   clearAuxWatchdog();
-  const moveTime = task.kind === 'threat' ? 280 : 320;
-  const depth = task.kind === 'threat' ? 9 : 10;
+  const moveTime = task.kind === 'sf_best' ? 850 : task.kind === 'threat' ? 280 : 320;
+  const depth = task.kind === 'sf_best' ? (task.depth || 12) : task.kind === 'threat' ? 9 : 10;
   auxWatchdog = setTimeout(() => {
     if (auxBusy) initAuxWorker();
   }, moveTime + 3000);
@@ -610,6 +631,20 @@ function handleAuxLine(line) {
         finishThreatTask(finishedTask, scoreSnapshot);
       } else if (finishedTask.kind === 'classify') {
         finishClassifyTask(finishedTask, scoreSnapshot);
+      } else if (finishedTask.kind === 'sf_best') {
+        if (finishedTask.fen === latestRequestedFen) {
+          sendToBackground({
+            type: 'SF_BEST_UPDATE',
+            fen: finishedTask.fen,
+            sfLine: {
+              rank: 1,
+              depth: finishedTask.depth || 12,
+              uci: scoreSnapshot.uci,
+              scoreType: scoreSnapshot.scoreType,
+              scoreVal: scoreSnapshot.scoreVal,
+            },
+          });
+        }
       }
     }
 
