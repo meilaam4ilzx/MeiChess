@@ -969,13 +969,18 @@
       svg.appendChild(g);
 
       const wm = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-      wm.setAttribute('x', '792');
-      wm.setAttribute('y', '792');
+      wm.setAttribute('x', '788');
+      wm.setAttribute('y', '786');
       wm.setAttribute('text-anchor', 'end');
-      wm.setAttribute('fill', 'rgba(255,255,255,0.28)');
-      wm.setAttribute('font-size', '13');
-      wm.setAttribute('font-family', 'system-ui, sans-serif');
-      wm.setAttribute('font-weight', '600');
+      wm.setAttribute('fill', 'rgba(245, 241, 232, 0.92)');
+      wm.setAttribute('stroke', 'rgba(18, 17, 15, 0.78)');
+      wm.setAttribute('stroke-width', '3');
+      wm.setAttribute('stroke-linejoin', 'round');
+      wm.setAttribute('paint-order', 'stroke');
+      wm.setAttribute('font-size', '16');
+      wm.setAttribute('font-family', "-apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif");
+      wm.setAttribute('font-weight', '700');
+      wm.setAttribute('letter-spacing', '0.9');
       wm.textContent = 'meilaa_ck';
       svg.appendChild(wm);
 
