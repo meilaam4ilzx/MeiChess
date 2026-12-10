@@ -83,6 +83,42 @@ function scoreToCp(scoreType, scoreVal) {
   return Number(scoreVal) || 0;
 }
 
+// Chess.com / Lichess logistic Expected Points (Win%) formula: Win% in [0, 100]
+function cpToWinPct(cp) {
+  const clamped = Math.max(-2000, Math.min(2000, cp));
+  return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * clamped)) - 1);
+}
+
+function scoreToWinPct(scoreType, scoreVal) {
+  if (scoreType === 'mate') {
+    return scoreVal > 0 ? 100 : 0;
+  }
+  return cpToWinPct(Number(scoreVal) || 0);
+}
+
+function detectChessComSacrifice(prevFen, playedUci, materialDropped) {
+  if (materialDropped) return true;
+  if (!globalThis.Chess || !prevFen || !playedUci || playedUci.length < 4) return false;
+  const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+  try {
+    const chess = new globalThis.Chess(prevFen);
+    const from = playedUci.slice(0, 2);
+    const to = playedUci.slice(2, 4);
+    const promo = playedUci.length > 4 ? playedUci[4] : undefined;
+    const targetBefore = chess.get(to);
+    const moveObj = chess.move({ from, to, promotion: promo });
+    if (!moveObj) return false;
+    const moverVal = VAL[moveObj.piece] || 0;
+    const capturedVal = targetBefore ? (VAL[targetBefore.type] || 0) : 0;
+    if (moverVal < 3) return false; // Pawn moves don't trigger Brilliant piece sacrifice on destination
+    const oppColor = chess.turn(); // Turn has flipped to opponent
+    const attackedOnDest = chess.isAttacked(to, oppColor);
+    return attackedOnDest && moverVal > capturedVal;
+  } catch {
+    return false;
+  }
+}
+
 function initWorker() {
   clearWatchdog();
   if (worker) {
@@ -505,32 +541,50 @@ function finishThreatTask(task, res) {
 
 function finishClassifyTask(task, res) {
   const afterPlayerCp = -scoreToCp(res.scoreType, res.scoreVal);
+  const afterWinPct = res.scoreType === 'mate'
+    ? (res.scoreVal < 0 ? 100 : 0)
+    : cpToWinPct(afterPlayerCp);
+
   const prevBestCp = typeof task.prevBestCp === 'number' ? task.prevBestCp : afterPlayerCp;
+  const prevWinPct = cpToWinPct(prevBestCp);
+  const winLossPct = Math.max(0, prevWinPct - afterWinPct);
   const cpLoss = Math.max(0, prevBestCp - afterPlayerCp);
+
   const oppMatesUs = res.scoreType === 'mate' && res.scoreVal > 0;
   const weMateOpp = res.scoreType === 'mate' && res.scoreVal < 0;
+  const isSacrifice = detectChessComSacrifice(task.prevFen, task.playedUci, task.isSacrifice);
 
   let code = 'good';
   let symbol = '✓';
   let label = 'Good';
-  let color = '#81b64c';
+  let color = '#95b37c';
 
-  if (oppMatesUs || cpLoss > 250) {
+  if (task.prevBookUci && task.playedUci === task.prevBookUci) {
+    code = 'book';
+    symbol = 'B';
+    label = 'Book';
+    color = '#a88865';
+  } else if (oppMatesUs || winLossPct > 17.0) {
     code = 'blunder';
     symbol = '??';
     label = 'Blunder';
     color = '#ca3431';
-  } else if (cpLoss > 110) {
+  } else if (winLossPct > 10.0) {
     code = 'mistake';
     symbol = '?';
     label = 'Mistake';
-    color = '#e58f2a';
-  } else if (cpLoss > 45) {
+    color = '#e68c24';
+  } else if (winLossPct > 5.0) {
     code = 'inaccuracy';
     symbol = '?!';
     label = 'Inaccuracy';
-    color = '#f0c15c';
-  } else if (task.isSacrifice && cpLoss <= 28 && (afterPlayerCp >= -50 || weMateOpp)) {
+    color = '#f7c631';
+  } else if (
+    isSacrifice &&
+    winLossPct <= 2.5 &&
+    prevWinPct < 94.0 &&
+    (afterWinPct >= 44.0 || weMateOpp)
+  ) {
     code = 'brilliant';
     symbol = '!!';
     label = 'Brilliant';
@@ -538,17 +592,22 @@ function finishClassifyTask(task, res) {
   } else if (
     task.playedUci === task.prevBestUci &&
     typeof task.prevSecondCp === 'number' &&
-    (prevBestCp - task.prevSecondCp) >= 120
+    (prevWinPct - cpToWinPct(task.prevSecondCp)) >= 10.0
   ) {
     code = 'great';
     symbol = '!';
     label = 'Great';
     color = '#5c8bb0';
-  } else if (task.playedUci === task.prevBestUci || cpLoss <= 12) {
+  } else if (task.playedUci === task.prevBestUci || winLossPct <= 0.5) {
     code = 'best';
     symbol = '★';
     label = 'Best';
-    color = '#6c9e38';
+    color = '#81b64c';
+  } else if (winLossPct <= 2.0) {
+    code = 'excellent';
+    symbol = '✓';
+    label = 'Excellent';
+    color = '#96bc4b';
   }
 
   sendToBackground({
@@ -561,6 +620,7 @@ function finishClassifyTask(task, res) {
     label,
     color,
     cpLoss,
+    winLossPct: Number(winLossPct.toFixed(1)),
   });
 }
 
@@ -766,10 +826,27 @@ chrome.runtime.onMessage.addListener((msg) => {
   } else if (msg.type === 'BOOKS_UPDATED') {
     syncBookStateFromStorage(true);
   } else if (msg.type === 'CLASSIFY_MOVE' && msg.afterFen) {
+    if (msg.prevBookUci && msg.playedUci === msg.prevBookUci) {
+      sendToBackground({
+        type: 'MOVE_CLASSIFIED',
+        afterFen: msg.afterFen,
+        playedUci: msg.playedUci,
+        toSq: msg.playedUci.slice(2, 4),
+        code: 'book',
+        symbol: 'B',
+        label: 'Book',
+        color: '#a88865',
+        cpLoss: 0,
+        winLossPct: 0,
+      });
+      return;
+    }
     enqueueAuxTask({
       kind: 'classify',
       searchFen: msg.afterFen,
+      prevFen: msg.prevFen || '',
       playedUci: msg.playedUci,
+      prevBookUci: msg.prevBookUci || '',
       prevBestUci: msg.prevBestUci,
       prevBestCp: msg.prevBestCp,
       prevSecondCp: msg.prevSecondCp,

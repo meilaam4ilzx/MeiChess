@@ -64,13 +64,14 @@
   let cloudBookResult = null;
   let currentThreatUci = '';
   let currentTrapTip = '';
-  let prevPlayerSnapshot = null; // { placement, bestUci, bestCp, secondCp }
+  let prevPlayerSnapshot = null; // { placement, fen, bookUci, bestUci, bestCp, secondCp }
   let lastClassifiedMove = null; // { afterFen, toSq, code, symbol, label, color, cpLoss }
   let lastPlayedAudioFen = '';
   let lastAutoOpeningId = null;
   let lastDetectedOpeningName = '';
+  let lastActiveBookLabel = '';
   let wasInBookThisGame = false;
-  let bookStatus = 'none'; // 'none' | 'active' | 'trouble' | 'ended'
+  let bookStatus = 'none'; // 'none' | 'waiting' | 'active' | 'trouble' | 'ended'
   let engineStateText = 'Ready';
   let currentPlayerSide = 'w';
 
@@ -103,6 +104,7 @@
     if (openingChanged) {
       lastAutoOpeningId = null;
       lastDetectedOpeningName = '';
+      lastActiveBookLabel = '';
       wasInBookThisGame = false;
     }
     if (engineNeedsRerun) {
@@ -1033,6 +1035,7 @@
       }
       lastAutoOpeningId = null;
       lastDetectedOpeningName = '';
+      lastActiveBookLabel = '';
       wasInBookThisGame = false;
       lastHudRenderKey = '';
       lastArrowRenderKey = '';
@@ -1110,11 +1113,20 @@
             ? `Auto · ${currentBookMove.openingName}`
             : currentBookMove.lineName;
         }
+        lastActiveBookLabel = banner.textContent;
+      } else if (bookStatus === 'waiting') {
+        if (wasInBookThisGame && lastActiveBookLabel) {
+          banner.classList.add('active');
+          banner.textContent = lastActiveBookLabel;
+        } else if (activeOpeningId !== 'auto' && lastDetectedOpeningName) {
+          banner.classList.add('ended');
+          banner.textContent = `${lastDetectedOpeningName} · Ready`;
+        }
       } else if (bookStatus === 'trouble') {
         banner.classList.add('trouble');
         const name = currentBookMove?.openingName || 'Opening';
         banner.textContent = `${name} risk · Stockfish`;
-      } else {
+      } else if (bookStatus === 'ended') {
         banner.classList.add('ended');
         if (wasInBookThisGame && lastDetectedOpeningName) {
           banner.textContent = `Out of ${lastDetectedOpeningName} · Stockfish`;
@@ -1565,6 +1577,7 @@
       lastClassifiedMove = null;
       prevPlayerSnapshot = null;
       currentThreatUci = '';
+      lastActiveBookLabel = '';
     }
 
     if (!settings.enabled) {
@@ -1592,8 +1605,10 @@
           const afterFen = `${placement} ${turn} ${computeCastling(grid)} ${lastEpSquare} 0 1`;
           chrome.runtime.sendMessage({
             type: 'CLASSIFY_MOVE',
+            prevFen: prevPlayerSnapshot.fen || '',
             afterFen,
             playedUci,
+            prevBookUci: prevPlayerSnapshot.bookUci || '',
             prevBestUci: prevPlayerSnapshot.bestUci,
             prevBestCp: prevPlayerSnapshot.bestCp,
             prevSecondCp: prevPlayerSnapshot.secondCp,
@@ -1608,7 +1623,7 @@
       polyglotBookResult = null;
       cloudBookResult = null;
       currentThreatUci = '';
-      bookStatus = 'none';
+      bookStatus = 'waiting';
       renderArrows([], orientation);
       if (lastSentFen) {
         lastSentFen = '';
@@ -1633,6 +1648,14 @@
         currentThreatUci = '';
       }
       currentBookMove = resolveCurrentBook(activeOpeningId, placement, turn, playerSide);
+      prevPlayerSnapshot = {
+        placement,
+        fen,
+        bookUci: currentBookMove?.uci || '',
+        bestUci: '',
+        bestCp: null,
+        secondCp: null,
+      };
       bookStatus = currentBookMove
         ? evaluateBookSafety(currentBookMove, currentLines, activeOpeningId)
         : activeOpeningId !== 'none'
@@ -1654,6 +1677,9 @@
       }).catch(() => {});
     } else {
       currentBookMove = resolveCurrentBook(activeOpeningId, placement, turn, playerSide);
+      if (prevPlayerSnapshot?.placement === placement && currentBookMove?.uci) {
+        prevPlayerSnapshot.bookUci = currentBookMove.uci;
+      }
       if (!currentLines.length && Date.now() - lastAnalyzeSentAt > 3500) {
         lastAnalyzeSentAt = Date.now();
         engineStateText = 'Retrying...';
@@ -1748,6 +1774,8 @@
         const toCp = (l) => l.scoreType === 'mate' ? (l.scoreVal > 0 ? 10000 : -10000) : l.scoreVal;
         prevPlayerSnapshot = {
           placement: lastBoardKey,
+          fen: lastSentFen,
+          bookUci: currentBookMove?.uci || prevPlayerSnapshot?.bookUci || '',
           bestUci: l1.uci,
           bestCp: toCp(l1),
           secondCp: l2 ? toCp(l2) : null,
