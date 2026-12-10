@@ -935,7 +935,11 @@
           font-weight: 600;
         }
         .move-row.r-elo {
-          color: #d8b4fe;
+          color: #e9d5ff;
+          font-weight: 600;
+        }
+        .move-row.r-threat {
+          color: #fca5a5;
           font-weight: 600;
         }
         .move-left {
@@ -950,11 +954,12 @@
           background: #6c675f;
           flex-shrink: 0;
         }
-        .move-row.r-book .rank-dot { background: #d99a26; }
-        .move-row.r-elo .rank-dot { background: #a855f7; }
-        .move-row.r1 .rank-dot { background: #2f9e44; }
-        .move-row.r2 .rank-dot { background: #2b79c2; }
-        .move-row.r3 .rank-dot { background: #c94a38; }
+        .move-row.r-book .rank-dot { background: #f59e0b; }
+        .move-row.r-elo .rank-dot { background: #9333ea; }
+        .move-row.r-threat .rank-dot { background: #dc2626; }
+        .move-row.r1 .rank-dot { background: #16a34a; }
+        .move-row.r2 .rank-dot { background: #0284c7; }
+        .move-row.r3 .rank-dot { background: #f97316; }
         .move-uci {
           font-family: ui-monospace, SFMono-Regular, monospace;
           font-size: 11.5px;
@@ -1278,6 +1283,20 @@
       }
     }
 
+    if (settings.threatArrow && currentThreatUci) {
+      const tFrom = currentThreatUci.slice(0, 2);
+      const tTo = currentThreatUci.slice(2, 4);
+      rows.push(`
+        <div class="move-row r-threat">
+          <div class="move-left">
+            <span class="rank-dot"></span>
+            <span class="move-uci">${tFrom}–${tTo}</span>
+          </div>
+          <span class="move-eval">Threat</span>
+        </div>
+      `);
+    }
+
     movesBox.innerHTML = rows.length ? rows.join('') : `<div class="empty">${engineStateText}</div>`;
   }
 
@@ -1396,8 +1415,8 @@
     path.setAttribute('d', d);
     path.setAttribute('fill', fill);
     path.setAttribute('fill-opacity', opacity);
-    path.setAttribute('stroke', 'rgba(16, 15, 13, 0.28)');
-    path.setAttribute('stroke-width', '1.4');
+    path.setAttribute('stroke', 'rgba(12, 11, 10, 0.82)');
+    path.setAttribute('stroke-width', '2.2');
     path.setAttribute('stroke-linejoin', 'round');
     group.appendChild(path);
   }
@@ -1537,9 +1556,9 @@
     }
 
     const styles = [
-      { fill: '#2f9e44', shaftW: 13.5, headW: 33, headLen: 27, opacity: '0.86' },
-      { fill: '#2b79c2', shaftW: 10.5, headW: 26, headLen: 22, opacity: '0.68' },
-      { fill: '#c94a38', shaftW: 8.5, headW: 22, headLen: 19, opacity: '0.60' },
+      { fill: '#16a34a', shaftW: 14, headW: 34, headLen: 28, opacity: '0.95' },
+      { fill: '#0284c7', shaftW: 11.5, headW: 28, headLen: 23, opacity: '0.90' },
+      { fill: '#f97316', shaftW: 9.5, headW: 24, headLen: 20, opacity: '0.88' },
     ];
 
     const arrows = [];
@@ -1548,17 +1567,17 @@
     if (bookStatus === 'active' && currentBookMove) {
       arrows.push({
         uci: currentBookMove.uci,
-        fill: '#d99a26',
-        shaftW: 13.5,
-        headW: 33,
-        headLen: 27,
-        opacity: '0.88',
+        fill: '#f59e0b',
+        shaftW: 14,
+        headW: 34,
+        headLen: 28,
+        opacity: '0.95',
       });
       seenUci.add(currentBookMove.uci);
     }
 
     if (eloVal < 3200 && lines.length > 0) {
-      // Elo-limited mode: Purple = chosen Elo move, Green = Stockfish Max; merged into 1 arrow if identical.
+      // Elo-limited mode: Deep Purple = chosen Elo move, Bold Green = Stockfish Max; merged into 1 arrow if identical.
       const eloLine = lines[0];
       const sfLine = currentSfLine;
       const sameMove = sfLine && sfLine.uci === eloLine.uci;
@@ -1573,11 +1592,11 @@
           seenUci.add(eloLine.uci);
           arrows.push({
             uci: eloLine.uci,
-            fill: '#a855f7',
-            shaftW: 13,
-            headW: 31,
-            headLen: 26,
-            opacity: '0.86',
+            fill: '#9333ea',
+            shaftW: 14,
+            headW: 34,
+            headLen: 28,
+            opacity: '0.95',
           });
         }
         if (sfLine && !seenUci.has(sfLine.uci)) {
@@ -1600,14 +1619,14 @@
       }
     }
 
-    // Draw opponent's red Threat Arrow beneath player arrows so warnings never obscure best moves.
+    // Draw opponent's crimson Threat Arrow beneath player arrows so warnings never obscure best moves.
     if (settings.threatArrow && currentThreatUci && !seenUci.has(currentThreatUci)) {
       appendArrowPath(group, currentThreatUci, orientation, {
-        fill: '#ef4444',
-        shaftW: 9.5,
-        headW: 24,
-        headLen: 20,
-        opacity: '0.72',
+        fill: '#dc2626',
+        shaftW: 11,
+        headW: 27,
+        headLen: 22,
+        opacity: '0.90',
       });
     }
 
