@@ -58,6 +58,9 @@
   let lastEpSquare = '-';
   let lastTurn = 'w';
   let lastSentFen = '';
+  let analyzeSeq = 0;
+  let currentReqId = 0;
+  let lastBridgeState = null;
   let lastAnalyzeSentAt = 0;
   let currentLines = [];
   let currentSfLine = null;
@@ -88,10 +91,31 @@
   let hudCollapsed = false;
   let boardRef = null;
 
+  function hasExtensionContext() {
+    try {
+      return Boolean(chrome.runtime?.id);
+    } catch {
+      return false;
+    }
+  }
+
+  function safeSend(msg) {
+    if (!hasExtensionContext()) {
+      engineStateText = 'Reloaded — F5';
+      return;
+    }
+    try {
+      chrome.runtime.sendMessage(msg).catch(() => {});
+    } catch {
+      engineStateText = 'Reloaded — F5';
+    }
+  }
+
   function applySettingsUpdate(rawNext) {
     const prev = settings;
     const next = { ...settings, ...rawNext };
     const engineNeedsRerun =
+      prev.enabled !== next.enabled ||
       prev.depth !== next.depth ||
       prev.style !== next.style ||
       prev.multiPv !== next.multiPv ||
@@ -104,6 +128,9 @@
       prev.blackOpening !== next.blackOpening;
 
     settings = next;
+    if (!next.enabled) {
+      currentThreatUci = '';
+    }
     if (openingChanged) {
       lastAutoOpeningId = null;
       lastDetectedOpeningName = '';
@@ -159,23 +186,37 @@
     return location.hostname.includes('lichess.org');
   }
 
+  function getBoardRect(board) {
+    if (!board) return { left: 0, top: 0, width: 0, height: 0 };
+    if (!isLichess()) {
+      const sqCand = board.querySelector?.('.board-layout-pieces, canvas, .board');
+      if (sqCand) {
+        const cr = sqCand.getBoundingClientRect();
+        if (cr.width >= 120 && cr.height >= 120 && Math.abs(cr.width - cr.height) <= 28) {
+          return cr;
+        }
+      }
+    }
+    return board.getBoundingClientRect();
+  }
+
   function findBoard() {
-    const primarySel = isLichess() ? 'cg-board' : 'wc-chess-board, chess-board';
+    const primarySel = isLichess() ? 'cg-board' : 'wc-chess-board, chess-board, #board-layout-chessboard';
     const primary = Array.from(document.querySelectorAll(primarySel));
     const candidates = primary.length
       ? primary
-      : Array.from(document.querySelectorAll('.board-layout-chessboard, [class*="chessboard"], [class*="chess-board"], [role="grid"]'));
+      : Array.from(document.querySelectorAll('.board-layout-chessboard, .board-layout-pieces, [class*="chessboard"], [class*="chess-board"], [role="grid"]'));
 
     let best = null;
     let bestArea = 0;
     for (const b of candidates) {
-      const r = b.getBoundingClientRect();
+      const r = getBoardRect(b);
       if (r.width < 120 || r.height < 120) continue;
-      // Fallback boards must be roughly square and contain pieces/tiles
+      // Fallback boards must be roughly square and contain pieces/tiles/canvas
       if (!primary.length) {
         if (Math.abs(r.width - r.height) > 28) continue;
         const innerCount = b.querySelectorAll('.piece, piece, [data-square], [class*="piece"], canvas').length;
-        if (innerCount === 0) continue;
+        if (innerCount === 0 && b.tagName !== 'CANVAS') continue;
       }
       const area = r.width * r.height;
       if (area > bestArea) {
@@ -194,6 +235,8 @@
     if (board.classList.contains('flipped') || board.hasAttribute('flipped') || board.flipped === true) {
       return 'b';
     }
+    const bridgeSide = document.documentElement.getAttribute('data-meichess-playing-as');
+    if (bridgeSide === 'b' || bridgeSide === 'w') return bridgeSide;
     return 'w';
   }
 
@@ -318,6 +361,58 @@
     return null;
   }
 
+  function fenToGrid(fen) {
+    if (!fen || typeof fen !== 'string') return null;
+    const placement = fen.trim().split(/\s+/)[0];
+    if (!placement) return null;
+    const ranks = placement.split('/');
+    if (ranks.length !== 8) return null;
+    const grid = Array.from({ length: 8 }, () => Array(8).fill(null));
+    for (let r = 0; r < 8; r++) {
+      let f = 0;
+      for (const ch of ranks[r]) {
+        if (ch >= '1' && ch <= '8') {
+          f += Number(ch);
+        } else if ('pnbrqkPNBRQK'.includes(ch)) {
+          if (f > 7) return null;
+          grid[r][f] = ch;
+          f++;
+        } else {
+          return null;
+        }
+      }
+      if (f !== 8) return null;
+    }
+    return hasValidBoard(grid) ? grid : null;
+  }
+
+  function readChessComMoveListFen() {
+    if (!globalThis.Chess) return null;
+    const listRoot = document.querySelector('wc-simple-move-list, wc-vertical-move-list, wc-horizontal-move-list, .move-list');
+    if (!listRoot) return null;
+    const nodes = listRoot.querySelectorAll('.node.main-line-ply[data-node], [data-ply], .node-highlight-content');
+    if (!nodes.length) return null;
+    try {
+      const chess = new globalThis.Chess();
+      let applied = 0;
+      for (const n of nodes) {
+        const raw = (n.textContent || '').trim().replace(/^\d+\.+\s*/, '').replace(/[!?+#]+$/g, '');
+        if (!raw || /^\d+$/.test(raw) || raw === '1-0' || raw === '0-1' || raw === '1/2-1/2') continue;
+        // Re-append +/# if stripped? chess.js accepts SAN with or without +/#, or try raw without stripping +/# first
+        const san = (n.textContent || '').trim().replace(/^\d+\.+\s*/, '').replace(/[!?]+$/g, '');
+        if (!san) continue;
+        if (!chess.move(san)) return null;
+        applied++;
+      }
+      if (!applied) return null;
+      const fen = chess.fen();
+      const grid = fenToGrid(fen);
+      return grid ? { fen, grid } : null;
+    } catch {
+      return null;
+    }
+  }
+
   function readChessComBoard(board) {
     const root = board.shadowRoot || board;
     if (root.querySelector('.piece.dragging, [class*="dragging"]')) return null;
@@ -326,29 +421,52 @@
     if (!pieces.length && board.shadowRoot) {
       pieces = board.shadowRoot.querySelectorAll('.piece, [data-piece]');
     }
-    if (!pieces.length) return null;
 
-    const boardRect = board.getBoundingClientRect();
-    const sqW = boardRect.width / 8;
-    const sqH = boardRect.height / 8;
-    const orientation = getOrientation(board);
-    const grid = Array.from({ length: 8 }, () => Array(8).fill(null));
+    if (pieces.length) {
+      const boardRect = getBoardRect(board);
+      const sqW = boardRect.width / 8;
+      const sqH = boardRect.height / 8;
+      const orientation = getOrientation(board);
+      const grid = Array.from({ length: 8 }, () => Array(8).fill(null));
 
-    for (const p of pieces) {
-      if (p.style.display === 'none' || p.style.visibility === 'hidden') continue;
-      const pieceCode = inferPieceCodeFromElement(p);
-      if (!pieceCode) continue;
+      for (const p of pieces) {
+        if (p.style.display === 'none' || p.style.visibility === 'hidden') continue;
+        const pieceCode = inferPieceCodeFromElement(p);
+        if (!pieceCode) continue;
 
-      const coords = inferSquareFromElement(p, boardRect, sqW, sqH, orientation);
-      if (!coords) continue;
-      const { fileIdx, rankIdx } = coords;
-      if (fileIdx < 0 || fileIdx > 7 || rankIdx < 0 || rankIdx > 7) continue;
+        const coords = inferSquareFromElement(p, boardRect, sqW, sqH, orientation);
+        if (!coords) continue;
+        const { fileIdx, rankIdx } = coords;
+        if (fileIdx < 0 || fileIdx > 7 || rankIdx < 0 || rankIdx > 7) continue;
 
-      const ch = pieceCode[0] === 'w' ? pieceCode[1].toUpperCase() : pieceCode[1];
-      grid[rankIdx][fileIdx] = ch;
+        const ch = pieceCode[0] === 'w' ? pieceCode[1].toUpperCase() : pieceCode[1];
+        grid[rankIdx][fileIdx] = ch;
+      }
+
+      if (hasValidBoard(grid)) {
+        lastBridgeState = null;
+        return grid;
+      }
     }
 
-    return hasValidBoard(grid) ? grid : null;
+    // Tier 2: PixiJS / WebGL canvas renderer mirrored from page-bridge.js
+    const bridgeFen = document.documentElement.getAttribute('data-meichess-fen');
+    if (bridgeFen) {
+      const grid = fenToGrid(bridgeFen);
+      if (grid) {
+        lastBridgeState = { placement: gridToPlacement(grid), fen: bridgeFen };
+        return grid;
+      }
+    }
+
+    // Tier 3: Replay Chess.com move list SAN tokens via chess.js
+    const replayed = readChessComMoveListFen();
+    if (replayed) {
+      lastBridgeState = { placement: gridToPlacement(replayed.grid), fen: replayed.fen };
+      return replayed.grid;
+    }
+
+    return null;
   }
 
   function gridToPlacement(grid) {
@@ -1301,7 +1419,7 @@
   }
 
   function ensureOverlay(board) {
-    const rect = board.getBoundingClientRect();
+    const rect = getBoardRect(board);
     if (!svgOverlay) {
       const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       svg.setAttribute('viewBox', '0 0 800 800');
@@ -1659,8 +1777,14 @@
     const playerSide = settings.side === 'auto' ? orientation : settings.side;
     currentPlayerSide = playerSide;
 
+    const useBridge = lastBridgeState && lastBridgeState.placement === placement;
+    const bridgeParts = useBridge ? lastBridgeState.fen.trim().split(/\s+/) : null;
+
     let turn = lastTurn;
-    if (!lastBoardKey) {
+    if (bridgeParts && (bridgeParts[1] === 'w' || bridgeParts[1] === 'b')) {
+      turn = bridgeParts[1];
+      lastEpSquare = bridgeParts[3] || '-';
+    } else if (!lastBoardKey) {
       lastEpSquare = '-';
       turn = detectTurn(board, placement, null, grid);
     } else if (placement !== lastBoardKey) {
@@ -1692,6 +1816,10 @@
       currentThreatUci = '';
       bookStatus = 'none';
       renderArrows([], orientation);
+      if (lastSentFen) {
+        lastSentFen = '';
+        safeSend({ type: 'STOP' });
+      }
       return;
     }
 
@@ -1708,8 +1836,9 @@
         const playedUci = detectPlayedMoveUci(previousGrid, grid, playerSide);
         if (playedUci) {
           const isSacrifice = computeSideMaterial(grid, playerSide) < computeSideMaterial(previousGrid, playerSide);
-          const afterFen = `${placement} ${turn} ${computeCastling(grid)} ${lastEpSquare} 0 1`;
-          chrome.runtime.sendMessage({
+          const afterCastling = bridgeParts?.[2] || computeCastling(grid);
+          const afterFen = `${placement} ${turn} ${afterCastling} ${lastEpSquare} 0 1`;
+          safeSend({
             type: 'CLASSIFY_MOVE',
             prevFen: prevPlayerSnapshot.fen || '',
             afterFen,
@@ -1719,7 +1848,7 @@
             prevBestCp: prevPlayerSnapshot.bestCp,
             prevSecondCp: prevPlayerSnapshot.secondCp,
             isSacrifice,
-          }).catch(() => {});
+          });
         }
       }
 
@@ -1734,12 +1863,12 @@
       renderArrows([], orientation);
       if (lastSentFen) {
         lastSentFen = '';
-        chrome.runtime.sendMessage({ type: 'STOP' }).catch(() => {});
+        safeSend({ type: 'STOP' });
       }
       return;
     }
 
-    const castling = computeCastling(grid);
+    const castling = bridgeParts?.[2] || computeCastling(grid);
     const fen = `${placement} ${turn} ${castling} ${lastEpSquare} 0 1`;
 
     const activeOpeningId = playerSide === 'w' ? settings.whiteOpening : settings.blackOpening;
@@ -1748,6 +1877,8 @@
     if (fen !== lastSentFen) {
       lastSentFen = fen;
       lastAnalyzeSentAt = Date.now();
+      const reqId = ++analyzeSeq;
+      currentReqId = reqId;
       if (fenChanged) {
         currentLines = [];
         currentSfLine = null;
@@ -1771,9 +1902,10 @@
           : 'none';
       engineStateText = 'Thinking...';
       renderArrows(currentLines, orientation);
-      chrome.runtime.sendMessage({
+      safeSend({
         type: 'ANALYZE',
         fen,
+        reqId,
         multiPv: settings.multiPv,
         depth: settings.depth,
         style: settings.style,
@@ -1783,7 +1915,7 @@
         cloudBook: bookConfig.cloudBook,
         polyglotMode: bookConfig.polyglotMode,
         activeBookId: bookConfig.activeBookId,
-      }).catch(() => {});
+      });
     } else {
       currentBookMove = resolveCurrentBook(activeOpeningId, placement, turn, playerSide);
       if (prevPlayerSnapshot?.placement === placement && currentBookMove?.uci) {
@@ -1791,19 +1923,23 @@
       }
       if (!currentLines.length && Date.now() - lastAnalyzeSentAt > 3500) {
         lastAnalyzeSentAt = Date.now();
+        const reqId = ++analyzeSeq;
+        currentReqId = reqId;
         engineStateText = 'Retrying...';
-        chrome.runtime.sendMessage({
+        safeSend({
           type: 'ANALYZE',
           fen,
+          reqId,
           multiPv: settings.multiPv,
           depth: settings.depth,
           style: settings.style,
           turbo: settings.turbo,
           threatArrow: settings.threatArrow,
+          elo: settings.elo,
           cloudBook: bookConfig.cloudBook,
           polyglotMode: bookConfig.polyglotMode,
           activeBookId: bookConfig.activeBookId,
-        }).catch(() => {});
+        });
       }
       bookStatus = currentBookMove
         ? evaluateBookSafety(currentBookMove, currentLines, activeOpeningId)
@@ -1839,7 +1975,7 @@
       if (boardRef) ensureOverlay(boardRef);
       return;
     }
-    if (msg.type === 'THREAT_UPDATE' && msg.fen === lastSentFen) {
+    if (msg.type === 'THREAT_UPDATE' && msg.fen === lastSentFen && (!msg.reqId || msg.reqId === currentReqId)) {
       currentThreatUci = msg.threatUci || '';
       if (boardRef) renderArrows(currentLines, getOrientation(boardRef));
       return;
@@ -1857,7 +1993,7 @@
       }
       return;
     }
-    if (msg.type === 'BOOK_RESULT' && msg.fen === lastSentFen) {
+    if (msg.type === 'BOOK_RESULT' && msg.fen === lastSentFen && (!msg.reqId || msg.reqId === currentReqId)) {
       if (msg.source === 'polyglot') {
         polyglotBookResult = msg;
       } else if (msg.source === 'cloud') {
@@ -1875,7 +2011,7 @@
       }
       return;
     }
-    if (msg.type === 'SF_BEST_UPDATE' && msg.fen === lastSentFen) {
+    if (msg.type === 'SF_BEST_UPDATE' && msg.fen === lastSentFen && (!msg.reqId || msg.reqId === currentReqId)) {
       currentSfLine = msg.sfLine || null;
       if (currentSfLine && prevPlayerSnapshot?.placement === lastBoardKey) {
         const toCp = (l) => l.scoreType === 'mate' ? (l.scoreVal > 0 ? 10000 : -10000) : l.scoreVal;
@@ -1885,7 +2021,7 @@
       if (boardRef) renderArrows(currentLines, getOrientation(boardRef));
       return;
     }
-    if (msg.type === 'COACH_UPDATE' && msg.fen === lastSentFen) {
+    if (msg.type === 'COACH_UPDATE' && msg.fen === lastSentFen && (!msg.reqId || msg.reqId === currentReqId)) {
       currentLines = msg.lines || [];
       if (msg.sfLine) {
         currentSfLine = msg.sfLine;

@@ -75,13 +75,15 @@ function setActiveGroup(groupId, value) {
 
 function pushSettingsToActiveTab() {
   try {
-    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+    chrome.tabs.query({ url: ['*://*.chess.com/*', '*://*.lichess.org/*'] }, (tabs) => {
       if (chrome.runtime.lastError || !tabs?.length) return;
-      chrome.tabs.sendMessage(tabs[0].id, {
-        type: 'SETTINGS_SYNC',
-        sfSettings: state,
-        sfBookConfig: bookConfig,
-      }).catch(() => {});
+      for (const tab of tabs) {
+        chrome.tabs.sendMessage(tab.id, {
+          type: 'SETTINGS_SYNC',
+          sfSettings: state,
+          sfBookConfig: bookConfig,
+        }).catch(() => {});
+      }
     });
   } catch {}
 }
@@ -117,10 +119,7 @@ async function refreshBinStatus() {
 
 populateOpenings();
 
-chrome.storage.local.get(['sfSettings', 'sfBookConfig'], (res) => {
-  state = { ...defaults, ...(res.sfSettings || {}) };
-  bookConfig = { ...defaultBookConfig, ...(res.sfBookConfig || {}) };
-
+function syncUiFromState() {
   for (const key of checkboxKeys) {
     const el = document.getElementById(key);
     if (el) el.checked = Boolean(state[key]);
@@ -136,6 +135,26 @@ chrome.storage.local.get(['sfSettings', 'sfBookConfig'], (res) => {
   setActiveGroup('multiPvGroup', state.multiPv);
   setActiveGroup('depthGroup', state.depth);
   refreshBinStatus();
+}
+
+chrome.storage.local.get(['sfSettings', 'sfBookConfig'], (res) => {
+  state = { ...defaults, ...(res.sfSettings || {}) };
+  bookConfig = { ...defaultBookConfig, ...(res.sfBookConfig || {}) };
+  syncUiFromState();
+});
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local') return;
+  let dirty = false;
+  if (changes.sfSettings?.newValue) {
+    state = { ...defaults, ...changes.sfSettings.newValue };
+    dirty = true;
+  }
+  if (changes.sfBookConfig?.newValue) {
+    bookConfig = { ...defaultBookConfig, ...changes.sfBookConfig.newValue };
+    dirty = true;
+  }
+  if (dirty) syncUiFromState();
 });
 
 for (const key of checkboxKeys) {
@@ -164,7 +183,7 @@ eloSlider.addEventListener('input', () => {
   state.elo = val;
   renderEloLabel(val);
   clearTimeout(eloSaveTimer);
-  eloSaveTimer = setTimeout(() => save(), 80);
+  eloSaveTimer = setTimeout(() => save(), 50);
 });
 eloSlider.addEventListener('change', () => {
   clearTimeout(eloSaveTimer);

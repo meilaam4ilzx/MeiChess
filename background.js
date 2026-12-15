@@ -62,6 +62,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       target: 'offscreen',
       type: 'ANALYZE',
       fen: msg.fen,
+      reqId: msg.reqId || 0,
       multiPv: msg.multiPv,
       depth: msg.depth,
       style: msg.style || 'gm',

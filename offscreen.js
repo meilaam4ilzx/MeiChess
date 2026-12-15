@@ -7,6 +7,7 @@ let searching = false;
 let stopSent = false;
 let queuedAnalyze = null;
 let currentFen = '';
+let currentReqId = 0;
 let currentStyle = 'gm';
 let currentSearchMultiPv = 1;
 let currentTargetDepth = 16;
@@ -21,6 +22,7 @@ let configuredUciElo = null;
 let configuredSkillLevel = null;
 let searchWatchdog = null;
 let latestRequestedFen = '';
+let latestRequestedReqId = 0;
 const pvMap = new Map();
 
 // Dedicated lightweight second worker for Threat Arrow & Move Classification
@@ -300,6 +302,7 @@ function pickEloCalibratedLines(rawLines, elo, fen) {
 
 function startSearch({
   fen,
+  reqId = 0,
   multiPv = 1,
   depth = 16,
   style = 'gm',
@@ -311,6 +314,7 @@ function startSearch({
   searching = true;
   stopSent = false;
   currentFen = fen;
+  currentReqId = reqId;
   currentStyle = style;
   currentElo = Math.max(400, Math.min(3200, Number(elo) || 3200));
   currentTurbo = Boolean(turbo);
@@ -388,6 +392,7 @@ function startSearch({
     enqueueAuxTask({
       kind: 'sf_best',
       fen,
+      reqId,
       searchFen: fen,
       depth: Math.min(12, depth),
     });
@@ -437,6 +442,7 @@ function emitUpdate(isFinal = false, bestMoveUci = '') {
   sendToBackground({
     type: 'COACH_UPDATE',
     fen: currentFen,
+    reqId: currentReqId,
     lines,
     sfLine,
     isFinal,
@@ -467,8 +473,8 @@ function handleLine(line) {
     if (!stopSent && pvMap.size > 0) {
       emitUpdate(true, bm);
     }
-    if (!stopSent && currentThreatEnabled && currentFen === latestRequestedFen) {
-      enqueueThreatProbe(currentFen);
+    if (!stopSent && currentThreatEnabled && currentFen === latestRequestedFen && currentReqId === latestRequestedReqId) {
+      enqueueThreatProbe(currentFen, currentReqId);
     }
     // Give Asyncify WASM ample margin to unwind cleanly after `bestmove`.
     setTimeout(() => {
@@ -568,12 +574,12 @@ function runAuxTask(task) {
   auxWorker.postMessage(`go depth ${depth} movetime ${moveTime}`);
 }
 
-function enqueueThreatProbe(fen) {
+function enqueueThreatProbe(fen, reqId = 0) {
   if (!globalThis.Chess || !fen) return;
   try {
     const chess = new globalThis.Chess(fen);
     if (chess.inCheck()) {
-      sendToBackground({ type: 'THREAT_UPDATE', fen, threatUci: '' });
+      sendToBackground({ type: 'THREAT_UPDATE', fen, reqId, threatUci: '' });
       return;
     }
     const parts = fen.split(' ');
@@ -581,9 +587,9 @@ function enqueueThreatProbe(fen) {
     const flippedFen = `${parts[0]} ${oppTurn} ${parts[2]} - 0 1`;
     // Verify flipped position is strictly legal before sending to Stockfish WASM.
     new globalThis.Chess(flippedFen);
-    enqueueAuxTask({ kind: 'threat', fen, searchFen: flippedFen });
+    enqueueAuxTask({ kind: 'threat', fen, reqId, searchFen: flippedFen });
   } catch {
-    sendToBackground({ type: 'THREAT_UPDATE', fen, threatUci: '' });
+    sendToBackground({ type: 'THREAT_UPDATE', fen, reqId, threatUci: '' });
   }
 }
 
@@ -632,10 +638,11 @@ function handleAuxLine(line) {
       } else if (finishedTask.kind === 'classify') {
         finishClassifyTask(finishedTask, scoreSnapshot);
       } else if (finishedTask.kind === 'sf_best') {
-        if (finishedTask.fen === latestRequestedFen) {
+        if (finishedTask.fen === latestRequestedFen && finishedTask.reqId === latestRequestedReqId) {
           sendToBackground({
             type: 'SF_BEST_UPDATE',
             fen: finishedTask.fen,
+            reqId: finishedTask.reqId || 0,
             sfLine: {
               rank: 1,
               depth: finishedTask.depth || 12,
@@ -662,7 +669,7 @@ function handleAuxLine(line) {
 }
 
 function finishThreatTask(task, res) {
-  if (task.fen !== latestRequestedFen) return;
+  if (task.fen !== latestRequestedFen || task.reqId !== latestRequestedReqId) return;
   const oppThreatCp = scoreToCp(res.scoreType, res.scoreVal);
   const baseline = baselineScoreByFen.get(task.fen);
   const oppCurrentCp = baseline ? -baseline.cp : 0;
@@ -673,6 +680,8 @@ function finishThreatTask(task, res) {
 
   sendToBackground({
     type: 'THREAT_UPDATE',
+    fen: task.fen,
+    reqId: task.reqId || 0,
     fen: task.fen,
     threatUci: showThreat ? res.uci : '',
     scoreType: res.scoreType,
@@ -885,6 +894,7 @@ async function fetchLichessExplorer(fen, cloudMode) {
 
 async function lookupBooksForAnalyze(req) {
   const { fen } = req;
+  const reqId = req.reqId || 0;
   if (!fen) return;
 
   if (req.cloudBook !== undefined) bookConfig.cloudBook = req.cloudBook;
@@ -896,7 +906,7 @@ async function lookupBooksForAnalyze(req) {
     await bookLoadPromise;
   }
 
-  if (fen !== latestRequestedFen) return;
+  if (fen !== latestRequestedFen || reqId !== latestRequestedReqId) return;
 
   if (loadedBook.buffer && globalThis.SF_POLYGLOT) {
     const raw = globalThis.SF_POLYGLOT.lookup(loadedBook.buffer, fen);
@@ -905,6 +915,7 @@ async function lookupBooksForAnalyze(req) {
       sendToBackground({
         type: 'BOOK_RESULT',
         fen,
+        reqId,
         source: 'polyglot',
         bookName: loadedBook.name,
         openingName: loadedBook.name.replace(/\.(bin|pgn)$/i, ''),
@@ -916,11 +927,12 @@ async function lookupBooksForAnalyze(req) {
   const cloudMode = bookConfig.cloudBook;
   if ((cloudMode === 'masters' || cloudMode === 'lichess') && countPiecesFromFen(fen) >= 18) {
     const cloud = await fetchLichessExplorer(fen, cloudMode);
-    if (fen !== latestRequestedFen) return;
+    if (fen !== latestRequestedFen || reqId !== latestRequestedReqId) return;
     if (cloud && cloud.moves.length > 0) {
       sendToBackground({
         type: 'BOOK_RESULT',
         fen,
+        reqId,
         source: 'cloud',
         bookName: cloud.bookName,
         openingName: cloud.openingName,
@@ -932,6 +944,7 @@ async function lookupBooksForAnalyze(req) {
 
 function requestAnalyze(req) {
   latestRequestedFen = req.fen || '';
+  latestRequestedReqId = req.reqId || 0;
   lookupBooksForAnalyze(req);
 
   if (!ready) {
@@ -952,6 +965,7 @@ function requestAnalyze(req) {
 
 function requestStop() {
   latestRequestedFen = '';
+  latestRequestedReqId = 0;
   queuedAnalyze = null;
   if (worker && ready && searching && !stopSent) {
     stopSent = true;
