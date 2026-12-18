@@ -69,7 +69,8 @@
   let polyglotBookResult = null;
   let cloudBookResult = null;
   let currentThreatUci = '';
-  let currentPremove = null; // { uci, oppBestUci, depth, scoreType, scoreVal }
+  let currentPremove = null; // { uci, oppBestUci, confidencePct, depth, scoreType, scoreVal }
+  let currentPremoves = [];
   let currentTrapTip = '';
   let prevPlayerSnapshot = null; // { placement, fen, bookUci, bestUci, bestCp, secondCp }
   let lastClassifiedMove = null; // { afterFen, toSq, code, symbol, label, color, cpLoss }
@@ -134,8 +135,10 @@
     if (!next.enabled) {
       currentThreatUci = '';
       currentPremove = null;
+      currentPremoves = [];
     } else if (!next.suggestPremove) {
       currentPremove = null;
+      currentPremoves = [];
     }
     if (openingChanged) {
       lastAutoOpeningId = null;
@@ -1235,7 +1238,7 @@
       currentBookMove?.openingName || '',
       currentTrapTip,
       currentThreatUci,
-      currentPremove ? `${currentPremove.uci}:${currentPremove.oppBestUci}:${currentPremove.depth}:${currentPremove.scoreVal}` : '',
+      currentPremove ? `${currentPremove.uci}:${currentPremove.oppBestUci}:${currentPremove.confidencePct}:${currentPremove.depth}:${currentPremove.scoreVal}` : '',
       lastClassifiedMove ? `${lastClassifiedMove.toSq}:${lastClassifiedMove.code}` : '',
       currentSfLine ? `${currentSfLine.uci}:${currentSfLine.scoreVal}` : '',
       engineStateText,
@@ -1421,21 +1424,25 @@
     }
 
     if (premoveActive) {
-      const pFrom = currentPremove.uci.slice(0, 2);
-      const pTo = currentPremove.uci.slice(2, 4);
-      const pPromo = currentPremove.uci.length > 4 ? `=${currentPremove.uci[4].toUpperCase()}` : '';
-      const oppTag = currentPremove.oppBestUci
-        ? `vs ${currentPremove.oppBestUci.slice(0, 2)}–${currentPremove.oppBestUci.slice(2, 4)}`
-        : 'Premove';
-      rows.push(`
-        <div class="move-row r-premove">
-          <div class="move-left">
-            <span class="rank-dot"></span>
-            <span class="move-uci">${pFrom}–${pTo}${pPromo}</span>
+      const list = currentPremoves.length ? currentPremoves : [currentPremove];
+      for (const pm of list.slice(0, Math.max(1, Math.min(2, settings.multiPv)))) {
+        const pFrom = pm.uci.slice(0, 2);
+        const pTo = pm.uci.slice(2, 4);
+        const pPromo = pm.uci.length > 4 ? `=${pm.uci[4].toUpperCase()}` : '';
+        const pct = Math.max(1, Math.min(100, Number(pm.confidencePct) || 50));
+        const oppTag = pm.oppBestUci
+          ? `${pct}% · vs ${pm.oppBestUci.slice(0, 2)}–${pm.oppBestUci.slice(2, 4)}`
+          : `${pct}%`;
+        rows.push(`
+          <div class="move-row r-premove">
+            <div class="move-left">
+              <span class="rank-dot"></span>
+              <span class="move-uci">${pFrom}–${pTo}${pPromo}</span>
+            </div>
+            <span class="move-eval">${oppTag}</span>
           </div>
-          <span class="move-eval">${oppTag}</span>
-        </div>
-      `);
+        `);
+      }
     }
 
     if (settings.threatArrow && currentThreatUci) {
@@ -1701,7 +1708,7 @@
       currentBookMove?.uci || '',
       currentSfLine?.uci || '',
       currentThreatUci,
-      currentPremove ? `${currentPremove.uci}:${currentPremove.oppBestUci}` : '',
+      currentPremoves.map((p) => `${p.uci}:${p.confidencePct}`).join(','),
       lastClassifiedMove ? `${lastClassifiedMove.toSq}:${lastClassifiedMove.code}` : '',
       lines.slice(0, settings.multiPv).map((l) => `${l.rank}:${l.uci}`).join(','),
     ].join('|');
@@ -1726,20 +1733,64 @@
     const seenUci = new Set();
 
     if (lastTurn !== currentPlayerSide) {
-      if (settings.suggestPremove && currentPremove?.uci) {
-        arrows.push({
-          uci: currentPremove.uci,
-          fill: '#06b6d4',
-          shaftW: 13,
-          headW: 32,
-          headLen: 26,
-          opacity: '0.92',
+      const list = settings.suggestPremove
+        ? (currentPremoves.length ? currentPremoves : (currentPremove?.uci ? [currentPremove] : []))
+        : [];
+      const maxPm = Math.max(1, Math.min(2, settings.multiPv));
+      const shown = list.slice(0, maxPm).filter((p) => p?.uci);
+
+      for (let i = shown.length - 1; i >= 0; i--) {
+        const pm = shown[i];
+        appendArrowPath(group, pm.uci, orientation, {
+          fill: i === 0 ? '#06b6d4' : '#38bdf8',
+          shaftW: i === 0 ? 13 : 10.5,
+          headW: i === 0 ? 32 : 26,
+          headLen: i === 0 ? 26 : 21,
+          opacity: i === 0 ? '0.92' : '0.82',
           dashed: true,
         });
       }
-      for (const item of arrows) {
-        appendArrowPath(group, item.uci, orientation, item);
+
+      // Draw 1-100% confidence pill on each premove destination square
+      const seenSq = new Set();
+      for (let i = 0; i < shown.length; i++) {
+        const pm = shown[i];
+        const toSq = pm.uci.slice(2, 4);
+        if (seenSq.has(toSq)) continue;
+        seenSq.add(toSq);
+
+        const pct = Math.max(1, Math.min(100, Number(pm.confidencePct) || 50));
+        const label = `${pct}%`;
+        const c = squareToCenter(toSq, orientation);
+        const w = label.length >= 4 ? 48 : label.length === 3 ? 42 : 34;
+        const h = 22;
+        const bx = Math.max(w / 2 + 4, Math.min(800 - w / 2 - 4, c.x + 20));
+        const by = Math.max(h / 2 + 4, Math.min(800 - h / 2 - 4, c.y - 24));
+
+        const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        rect.setAttribute('x', String(bx - w / 2));
+        rect.setAttribute('y', String(by - h / 2));
+        rect.setAttribute('width', String(w));
+        rect.setAttribute('height', String(h));
+        rect.setAttribute('rx', '6');
+        rect.setAttribute('fill', i === 0 ? '#0891b2' : '#0369a1');
+        rect.setAttribute('stroke', '#ecfeff');
+        rect.setAttribute('stroke-width', '1.6');
+
+        const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        txt.setAttribute('x', String(bx));
+        txt.setAttribute('y', String(by + 4.5));
+        txt.setAttribute('text-anchor', 'middle');
+        txt.setAttribute('fill', '#ffffff');
+        txt.setAttribute('font-size', '12.5');
+        txt.setAttribute('font-weight', '800');
+        txt.setAttribute('font-family', "-apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif");
+        txt.textContent = label;
+
+        group.appendChild(rect);
+        group.appendChild(txt);
       }
+
       renderClassificationBadge(svg, orientation);
       return;
     }
@@ -1931,6 +1982,7 @@
           const reqId = ++analyzeSeq;
           currentReqId = reqId;
           currentPremove = null;
+          currentPremoves = [];
           engineStateText = 'Premove...';
           renderArrows([], orientation);
           safeSend({
@@ -1971,6 +2023,7 @@
 
       engineStateText = 'Opponent turn';
       currentPremove = null;
+      currentPremoves = [];
       renderArrows([], orientation);
       if (lastSentFen) {
         lastSentFen = '';
@@ -1980,6 +2033,7 @@
     }
 
     currentPremove = null;
+    currentPremoves = [];
 
     const castling = bridgeParts?.[2] || computeCastling(grid);
     const fen = `${placement} ${turn} ${castling} ${lastEpSquare} 0 1`;
@@ -2089,16 +2143,21 @@
       return;
     }
     if (msg.type === 'PREMOVE_UPDATE' && msg.fen === lastSentFen && (!msg.reqId || msg.reqId === currentReqId)) {
-      currentPremove = msg.premoveUci
-        ? {
-            uci: msg.premoveUci,
-            oppBestUci: msg.oppBestUci || '',
-            depth: msg.depth || 0,
-            scoreType: msg.scoreType || 'cp',
-            scoreVal: msg.scoreVal || 0,
-          }
-        : null;
-      engineStateText = currentPremove ? 'Premove' : 'Waiting';
+      const list = Array.isArray(msg.premoves) && msg.premoves.length
+        ? msg.premoves
+        : msg.premoveUci
+          ? [{
+              uci: msg.premoveUci,
+              oppBestUci: msg.oppBestUci || '',
+              confidencePct: Math.max(1, Math.min(100, Number(msg.confidencePct) || 50)),
+              depth: msg.depth || 0,
+              scoreType: msg.scoreType || 'cp',
+              scoreVal: msg.scoreVal || 0,
+            }]
+          : [];
+      currentPremoves = list;
+      currentPremove = list[0] || null;
+      engineStateText = currentPremove ? 'Premove' : (msg.isFinal ? 'No safe premove' : 'Waiting');
       if (boardRef) renderArrows([], getOrientation(boardRef));
       return;
     }

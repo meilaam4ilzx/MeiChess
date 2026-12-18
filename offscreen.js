@@ -24,6 +24,7 @@ let configuredSkillLevel = null;
 let searchWatchdog = null;
 let latestRequestedFen = '';
 let latestRequestedReqId = 0;
+let premoveVerifySession = null;
 const pvMap = new Map();
 
 // Dedicated lightweight second worker for Threat Arrow & Move Classification
@@ -330,7 +331,7 @@ function startSearch({
   const isNativeLimited = !isMax && !isSubNative; // 1320..3100
 
   const effectiveDepth = currentPremoveMode
-    ? Math.min(depth, 12)
+    ? Math.min(depth, 10)
     : isMax
       ? depth
       : isSubNative
@@ -339,7 +340,7 @@ function startSearch({
   currentTargetDepth = effectiveDepth;
 
   const searchMultiPv = currentPremoveMode
-    ? 1
+    ? 4
     : isMax
       ? (style === 'gm' ? Math.max(3, multiPv) : multiPv)
       : isSubNative
@@ -349,7 +350,7 @@ function startSearch({
 
   const targetHash = currentTurbo ? 128 : 32;
   const baseTime = currentPremoveMode
-    ? (currentTurbo ? 1200 : 850)
+    ? (currentTurbo ? 1100 : 800)
     : effectiveDepth >= 20 ? 5500 : effectiveDepth >= 16 ? 3000 : isSubNative ? 650 : 1200;
   const moveTime = isMax && !currentPremoveMode && currentTurbo ? Math.round(baseTime * 1.5) : baseTime;
 
@@ -460,22 +461,202 @@ function emitUpdate(isFinal = false, bestMoveUci = '') {
   });
 }
 
-function emitPremoveUpdate(isFinal = false, oppMove = '', ponderMove = '') {
-  const top = pvMap.get(1);
-  if (!top && !oppMove) return;
-  const oppBestUci = oppMove && oppMove !== '(none)' ? oppMove : (top?.uci || '');
-  const premoveUci = ponderMove && ponderMove !== '(none)' ? ponderMove : (top?.ponderUci || '');
+function buildOpponentBranches(oppMove = '', ponderMove = '') {
+  const rawSorted = Array.from(pvMap.values()).sort((a, b) => a.rank - b.rank).slice(0, 4);
+  if (!rawSorted.length && oppMove && oppMove !== '(none)') {
+    rawSorted.push({ rank: 1, depth: 0, uci: oppMove, ponderUci: ponderMove, scoreType: 'cp', scoreVal: 0 });
+  }
+  if (!rawSorted.length) return [];
+
+  if (oppMove && oppMove !== '(none)' && rawSorted[0].uci === oppMove && ponderMove && ponderMove !== '(none)') {
+    rawSorted[0].ponderUci = ponderMove;
+  }
+
+  const topCp = scoreToCp(rawSorted[0].scoreType, rawSorted[0].scoreVal);
+  const weights = rawSorted.map((b) => {
+    const cp = scoreToCp(b.scoreType, b.scoreVal);
+    return Math.exp(Math.max(-6, (cp - topCp) / 85));
+  });
+  const wSum = weights.reduce((a, b) => a + b, 0) || 1;
+  return rawSorted.map((b, i) => ({
+    ...b,
+    oppCp: scoreToCp(b.scoreType, b.scoreVal),
+    weight: weights[i] / wSum,
+  }));
+}
+
+function isLegalAfterOppMove(fen, oppUci, replyUci) {
+  if (!globalThis.Chess || !fen || !oppUci || !replyUci || replyUci.length < 4) return null;
+  try {
+    const c = new globalThis.Chess(fen);
+    const oppRes = c.move({
+      from: oppUci.slice(0, 2),
+      to: oppUci.slice(2, 4),
+      promotion: oppUci[4] || undefined,
+    });
+    if (!oppRes) return null;
+    const replyRes = c.move({
+      from: replyUci.slice(0, 2),
+      to: replyUci.slice(2, 4),
+      promotion: replyUci[4] || undefined,
+    });
+    if (!replyRes) return null;
+    return c.fen();
+  } catch {
+    return null;
+  }
+}
+
+function scorePremoveCandidates(fen, branches, probeResults) {
+  if (!branches.length) return [];
+  const mainReply = branches[0].ponderUci || '';
+  const candSet = [];
+  for (const b of branches) {
+    if (b.ponderUci && b.ponderUci !== '(none)' && !candSet.includes(b.ponderUci)) {
+      candSet.push(b.ponderUci);
+    }
+    if (candSet.length >= 3) break;
+  }
+
+  const scored = [];
+  for (const candUci of candSet) {
+    let safeWeight = 0;
+    let legalWeight = 0;
+    let hasBlunderOrMistake = false;
+    let worstCpLoss = 0;
+
+    for (let bi = 0; bi < branches.length; bi++) {
+      const b = branches[bi];
+      const afterFen = isLegalAfterOppMove(fen, b.uci, candUci);
+      if (!afterFen) continue;
+      legalWeight += b.weight;
+
+      if (candUci === b.ponderUci) {
+        safeWeight += b.weight;
+        continue;
+      }
+
+      const probeKey = `${bi}:${candUci}`;
+      const probedCp = probeResults?.get(probeKey);
+      if (probedCp === undefined) {
+        // Static quick phase before aux probes settle: treat legal non-matching replies conservatively.
+        safeWeight += b.weight * 0.45;
+      } else {
+        // oppCp is opponent's POV before oppUci; probedCp is opponent's POV after candUci.
+        const cpLoss = Math.max(0, probedCp - b.oppCp);
+        worstCpLoss = Math.max(worstCpLoss, cpLoss);
+        if (cpLoss >= 200 || (cpLoss >= 100 && b.weight >= 0.12)) {
+          hasBlunderOrMistake = true;
+        } else if (cpLoss < 50) {
+          safeWeight += b.weight;
+        } else {
+          safeWeight += b.weight * 0.5;
+        }
+      }
+    }
+
+    if (legalWeight <= 0) continue;
+    if (hasBlunderOrMistake) continue;
+
+    const rawPct = Math.round(safeWeight * 92 + (candUci === mainReply ? 7 : 0));
+    const confidencePct = Math.max(1, Math.min(100, rawPct));
+    scored.push({
+      uci: candUci,
+      oppBestUci: branches[0].uci,
+      confidencePct,
+      worstCpLoss,
+      depth: branches[0].depth || 0,
+      scoreType: branches[0].scoreType || 'cp',
+      scoreVal: branches[0].scoreVal || 0,
+    });
+  }
+
+  scored.sort((a, b) => b.confidencePct - a.confidencePct || a.worstCpLoss - b.worstCpLoss);
+  return scored;
+}
+
+function emitScoredPremove(fen, reqId, scored, branches, isFinal) {
+  if (fen !== latestRequestedFen || reqId !== latestRequestedReqId) return;
+  const top = scored[0] || null;
+  const ref = branches[0];
   sendToBackground({
     type: 'PREMOVE_UPDATE',
-    fen: currentFen,
-    reqId: currentReqId,
-    premoveUci,
-    oppBestUci,
-    depth: top?.depth || 0,
-    scoreType: top?.scoreType || 'cp',
-    scoreVal: top?.scoreVal || 0,
+    fen,
+    reqId,
+    premoveUci: top ? top.uci : '',
+    confidencePct: top ? top.confidencePct : 0,
+    premoves: scored.slice(0, 2),
+    oppBestUci: ref?.uci || '',
+    depth: ref?.depth || 0,
+    scoreType: ref?.scoreType || 'cp',
+    scoreVal: ref?.scoreVal || 0,
     isFinal,
   });
+}
+
+function startPremoveVerification(fen, reqId, oppMove = '', ponderMove = '') {
+  const branches = buildOpponentBranches(oppMove, ponderMove);
+  if (!branches.length) return;
+
+  const initialScored = scorePremoveCandidates(fen, branches, null);
+  emitScoredPremove(fen, reqId, initialScored, branches, false);
+
+  if (!globalThis.Chess) {
+    emitScoredPremove(fen, reqId, initialScored, branches, true);
+    return;
+  }
+
+  const candSet = [];
+  for (const b of branches) {
+    if (b.ponderUci && b.ponderUci !== '(none)' && !candSet.includes(b.ponderUci)) {
+      candSet.push(b.ponderUci);
+    }
+    if (candSet.length >= 3) break;
+  }
+
+  const probes = [];
+  for (const candUci of candSet) {
+    for (let bi = 0; bi < branches.length; bi++) {
+      const b = branches[bi];
+      if (candUci === b.ponderUci) continue;
+      if (b.weight < 0.08 && bi > 1) continue;
+      const afterFen = isLegalAfterOppMove(fen, b.uci, candUci);
+      if (afterFen) {
+        probes.push({ key: `${bi}:${candUci}`, searchFen: afterFen });
+      }
+      if (probes.length >= 4) break;
+    }
+    if (probes.length >= 4) break;
+  }
+
+  if (!probes.length) {
+    emitScoredPremove(fen, reqId, initialScored, branches, true);
+    return;
+  }
+
+  premoveVerifySession = {
+    fen,
+    reqId,
+    branches,
+    probes,
+    probeResults: new Map(),
+  };
+
+  const first = premoveVerifySession.probes.shift();
+  enqueueAuxTask({
+    kind: 'premove_verify',
+    fen,
+    reqId,
+    probeKey: first.key,
+    searchFen: first.searchFen,
+  });
+}
+
+function emitPremoveUpdate(isFinal = false, oppMove = '', ponderMove = '') {
+  const branches = buildOpponentBranches(oppMove, ponderMove);
+  if (!branches.length) return;
+  const scored = scorePremoveCandidates(currentFen, branches, null);
+  emitScoredPremove(currentFen, currentReqId, scored, branches, isFinal);
 }
 
 function handleLine(line) {
@@ -504,7 +685,7 @@ function handleLine(line) {
     const ponderBm = ponderIdx >= 0 ? (parts[ponderIdx + 1] || '') : '';
     if (!stopSent && pvMap.size > 0) {
       if (currentPremoveMode) {
-        emitPremoveUpdate(true, bm, ponderBm);
+        startPremoveVerification(currentFen, currentReqId, bm, ponderBm);
       } else {
         emitUpdate(true, bm);
       }
@@ -561,9 +742,9 @@ function handleLine(line) {
     });
 
     if (currentPremoveMode) {
-      if (multipv === 1 && depth >= 7 && depth > lastEmittedDepth) {
+      if (multipv >= Math.min(4, pvMap.size) && depth >= 7 && depth > lastEmittedDepth) {
         lastEmittedDepth = depth;
-        emitPremoveUpdate(depth >= currentTargetDepth);
+        emitPremoveUpdate(false);
       }
       return;
     }
@@ -611,8 +792,8 @@ function runAuxTask(task) {
   auxLatestScore = null;
 
   clearAuxWatchdog();
-  const moveTime = task.kind === 'sf_best' ? 850 : task.kind === 'threat' ? 280 : 320;
-  const depth = task.kind === 'sf_best' ? (task.depth || 12) : task.kind === 'threat' ? 9 : 10;
+  const moveTime = task.kind === 'sf_best' ? 850 : task.kind === 'threat' ? 280 : task.kind === 'premove_verify' ? 110 : 320;
+  const depth = task.kind === 'sf_best' ? (task.depth || 12) : task.kind === 'threat' ? 9 : task.kind === 'premove_verify' ? 6 : 10;
   auxWatchdog = setTimeout(() => {
     if (auxBusy) initAuxWorker();
   }, moveTime + 3000);
@@ -679,25 +860,29 @@ function handleAuxLine(line) {
     const finishedTask = auxCurrentTask;
     const scoreSnapshot = auxLatestScore;
 
-    if (finishedTask && !auxStopSent && scoreSnapshot) {
-      if (finishedTask.kind === 'threat') {
-        finishThreatTask(finishedTask, scoreSnapshot);
-      } else if (finishedTask.kind === 'classify') {
-        finishClassifyTask(finishedTask, scoreSnapshot);
-      } else if (finishedTask.kind === 'sf_best') {
-        if (finishedTask.fen === latestRequestedFen && finishedTask.reqId === latestRequestedReqId) {
-          sendToBackground({
-            type: 'SF_BEST_UPDATE',
-            fen: finishedTask.fen,
-            reqId: finishedTask.reqId || 0,
-            sfLine: {
-              rank: 1,
-              depth: finishedTask.depth || 12,
-              uci: scoreSnapshot.uci,
-              scoreType: scoreSnapshot.scoreType,
-              scoreVal: scoreSnapshot.scoreVal,
-            },
-          });
+    if (finishedTask && !auxStopSent) {
+      if (finishedTask.kind === 'premove_verify') {
+        finishPremoveVerifyTask(finishedTask, scoreSnapshot || { scoreType: 'cp', scoreVal: 0 });
+      } else if (scoreSnapshot) {
+        if (finishedTask.kind === 'threat') {
+          finishThreatTask(finishedTask, scoreSnapshot);
+        } else if (finishedTask.kind === 'classify') {
+          finishClassifyTask(finishedTask, scoreSnapshot);
+        } else if (finishedTask.kind === 'sf_best') {
+          if (finishedTask.fen === latestRequestedFen && finishedTask.reqId === latestRequestedReqId) {
+            sendToBackground({
+              type: 'SF_BEST_UPDATE',
+              fen: finishedTask.fen,
+              reqId: finishedTask.reqId || 0,
+              sfLine: {
+                rank: 1,
+                depth: finishedTask.depth || 12,
+                uci: scoreSnapshot.uci,
+                scoreType: scoreSnapshot.scoreType,
+                scoreVal: scoreSnapshot.scoreVal,
+              },
+            });
+          }
         }
       }
     }
@@ -713,6 +898,29 @@ function handleAuxLine(line) {
       }
     }, 35);
   }
+}
+
+function finishPremoveVerifyTask(task, res) {
+  const sess = premoveVerifySession;
+  if (!sess || sess.fen !== latestRequestedFen || sess.reqId !== latestRequestedReqId) return;
+  if (task.fen !== sess.fen || task.reqId !== sess.reqId) return;
+
+  sess.probeResults.set(task.probeKey, scoreToCp(res.scoreType, res.scoreVal));
+  if (sess.probes.length > 0) {
+    const next = sess.probes.shift();
+    enqueueAuxTask({
+      kind: 'premove_verify',
+      fen: sess.fen,
+      reqId: sess.reqId,
+      probeKey: next.key,
+      searchFen: next.searchFen,
+    });
+    return;
+  }
+
+  const finalScored = scorePremoveCandidates(sess.fen, sess.branches, sess.probeResults);
+  emitScoredPremove(sess.fen, sess.reqId, finalScored, sess.branches, true);
+  premoveVerifySession = null;
 }
 
 function finishThreatTask(task, res) {
@@ -992,6 +1200,7 @@ async function lookupBooksForAnalyze(req) {
 function requestAnalyze(req) {
   latestRequestedFen = req.fen || '';
   latestRequestedReqId = req.reqId || 0;
+  premoveVerifySession = null;
   if (!req.premove) {
     lookupBooksForAnalyze(req);
   }
@@ -1015,6 +1224,7 @@ function requestAnalyze(req) {
 function requestStop() {
   latestRequestedFen = '';
   latestRequestedReqId = 0;
+  premoveVerifySession = null;
   queuedAnalyze = null;
   if (worker && ready && searching && !stopSent) {
     stopSent = true;
