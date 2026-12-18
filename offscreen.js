@@ -14,6 +14,7 @@ let currentTargetDepth = 16;
 let currentTurbo = false;
 let currentThreatEnabled = true;
 let currentElo = 3200; // 3200 = Max (Full Stockfish 19), 400..3100 = Elo-calibrated
+let currentPremoveMode = false;
 let lastEmittedDepth = 0;
 let configuredMultiPv = null;
 let configuredHash = null;
@@ -303,6 +304,7 @@ function pickEloCalibratedLines(rawLines, elo, fen) {
 function startSearch({
   fen,
   reqId = 0,
+  premove = false,
   multiPv = 1,
   depth = 16,
   style = 'gm',
@@ -315,34 +317,41 @@ function startSearch({
   stopSent = false;
   currentFen = fen;
   currentReqId = reqId;
+  currentPremoveMode = Boolean(premove);
   currentStyle = style;
   currentElo = Math.max(400, Math.min(3200, Number(elo) || 3200));
   currentTurbo = Boolean(turbo);
-  currentThreatEnabled = Boolean(threatArrow);
+  currentThreatEnabled = currentPremoveMode ? false : Boolean(threatArrow);
   lastEmittedDepth = 0;
   pvMap.clear();
 
-  const isMax = currentElo >= 3200;
-  const isSubNative = currentElo < 1320;
+  const isMax = currentPremoveMode || currentElo >= 3200;
+  const isSubNative = !currentPremoveMode && currentElo < 1320;
   const isNativeLimited = !isMax && !isSubNative; // 1320..3100
 
-  const effectiveDepth = isMax
-    ? depth
-    : isSubNative
-      ? Math.min(depth, 8)
-      : Math.min(depth, currentElo < 1700 ? 8 : currentElo < 2300 ? 11 : 14);
+  const effectiveDepth = currentPremoveMode
+    ? Math.min(depth, 12)
+    : isMax
+      ? depth
+      : isSubNative
+        ? Math.min(depth, 8)
+        : Math.min(depth, currentElo < 1700 ? 8 : currentElo < 2300 ? 11 : 14);
   currentTargetDepth = effectiveDepth;
 
-  const searchMultiPv = isMax
-    ? (style === 'gm' ? Math.max(3, multiPv) : multiPv)
-    : isSubNative
-      ? Math.max(10, multiPv)
-      : Math.max(3, multiPv);
+  const searchMultiPv = currentPremoveMode
+    ? 1
+    : isMax
+      ? (style === 'gm' ? Math.max(3, multiPv) : multiPv)
+      : isSubNative
+        ? Math.max(10, multiPv)
+        : Math.max(3, multiPv);
   currentSearchMultiPv = searchMultiPv;
 
   const targetHash = currentTurbo ? 128 : 32;
-  const baseTime = effectiveDepth >= 20 ? 5500 : effectiveDepth >= 16 ? 3000 : isSubNative ? 650 : 1200;
-  const moveTime = isMax && currentTurbo ? Math.round(baseTime * 1.5) : baseTime;
+  const baseTime = currentPremoveMode
+    ? (currentTurbo ? 1200 : 850)
+    : effectiveDepth >= 20 ? 5500 : effectiveDepth >= 16 ? 3000 : isSubNative ? 650 : 1200;
+  const moveTime = isMax && !currentPremoveMode && currentTurbo ? Math.round(baseTime * 1.5) : baseTime;
 
   // Under 1320 we run full-strength MultiPV=10 at depth 8 so we get BOTH true Stockfish #1 and Elo 400..1300 in one search.
   const wantLimit = isNativeLimited;
@@ -354,6 +363,8 @@ function startSearch({
     if (searching) {
       queuedAnalyze = {
         fen: currentFen,
+        reqId: currentReqId,
+        premove: currentPremoveMode,
         multiPv,
         depth,
         style: currentStyle,
@@ -449,6 +460,24 @@ function emitUpdate(isFinal = false, bestMoveUci = '') {
   });
 }
 
+function emitPremoveUpdate(isFinal = false, oppMove = '', ponderMove = '') {
+  const top = pvMap.get(1);
+  if (!top && !oppMove) return;
+  const oppBestUci = oppMove && oppMove !== '(none)' ? oppMove : (top?.uci || '');
+  const premoveUci = ponderMove && ponderMove !== '(none)' ? ponderMove : (top?.ponderUci || '');
+  sendToBackground({
+    type: 'PREMOVE_UPDATE',
+    fen: currentFen,
+    reqId: currentReqId,
+    premoveUci,
+    oppBestUci,
+    depth: top?.depth || 0,
+    scoreType: top?.scoreType || 'cp',
+    scoreVal: top?.scoreVal || 0,
+    isFinal,
+  });
+}
+
 function handleLine(line) {
   if (line === 'uciok') {
     worker.postMessage('setoption name Hash value 32');
@@ -469,11 +498,18 @@ function handleLine(line) {
   }
   if (line.startsWith('bestmove ')) {
     clearWatchdog();
-    const bm = line.split(/\s+/)[1] || '';
+    const parts = line.split(/\s+/);
+    const bm = parts[1] || '';
+    const ponderIdx = parts.indexOf('ponder');
+    const ponderBm = ponderIdx >= 0 ? (parts[ponderIdx + 1] || '') : '';
     if (!stopSent && pvMap.size > 0) {
-      emitUpdate(true, bm);
+      if (currentPremoveMode) {
+        emitPremoveUpdate(true, bm, ponderBm);
+      } else {
+        emitUpdate(true, bm);
+      }
     }
-    if (!stopSent && currentThreatEnabled && currentFen === latestRequestedFen && currentReqId === latestRequestedReqId) {
+    if (!stopSent && !currentPremoveMode && currentThreatEnabled && currentFen === latestRequestedFen && currentReqId === latestRequestedReqId) {
       enqueueThreatProbe(currentFen, currentReqId);
     }
     // Give Asyncify WASM ample margin to unwind cleanly after `bestmove`.
@@ -500,7 +536,9 @@ function handleLine(line) {
 
     const multipv = multiPvMatch ? Number(multiPvMatch[1]) : 1;
     const depth = depthMatch ? Number(depthMatch[1]) : 0;
-    const firstMove = pvMatch[1].trim().split(/\s+/)[0];
+    const pvTokens = pvMatch[1].trim().split(/\s+/);
+    const firstMove = pvTokens[0];
+    const ponderMove = pvTokens[1] || '';
     if (!firstMove) return;
 
     let scoreType = 'cp';
@@ -517,9 +555,18 @@ function handleLine(line) {
       rank: multipv,
       depth,
       uci: firstMove,
+      ponderUci: ponderMove,
       scoreType,
       scoreVal,
     });
+
+    if (currentPremoveMode) {
+      if (multipv === 1 && depth >= 7 && depth > lastEmittedDepth) {
+        lastEmittedDepth = depth;
+        emitPremoveUpdate(depth >= currentTargetDepth);
+      }
+      return;
+    }
 
     // Only emit early progressive depths at Max strength; Elo-limited modes emit once `bestmove` settles.
     const minEmitDepth = Math.min(9, currentTargetDepth);
@@ -945,7 +992,9 @@ async function lookupBooksForAnalyze(req) {
 function requestAnalyze(req) {
   latestRequestedFen = req.fen || '';
   latestRequestedReqId = req.reqId || 0;
-  lookupBooksForAnalyze(req);
+  if (!req.premove) {
+    lookupBooksForAnalyze(req);
+  }
 
   if (!ready) {
     queuedAnalyze = req;

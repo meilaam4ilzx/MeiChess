@@ -63,6 +63,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       type: 'ANALYZE',
       fen: msg.fen,
       reqId: msg.reqId || 0,
+      premove: Boolean(msg.premove),
       multiPv: msg.multiPv,
       depth: msg.depth,
       style: msg.style || 'gm',
@@ -136,7 +137,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     msg.type === 'BOOK_RESULT' ||
     msg.type === 'THREAT_UPDATE' ||
     msg.type === 'MOVE_CLASSIFIED' ||
-    msg.type === 'SF_BEST_UPDATE'
+    msg.type === 'SF_BEST_UPDATE' ||
+    msg.type === 'PREMOVE_UPDATE'
   )) {
     resolveTabId().then((tabId) => {
       if (tabId !== null) {

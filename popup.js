@@ -7,6 +7,7 @@ const defaults = {
   moveClassify: true,
   turbo: false,
   soundAlert: true,
+  suggestPremove: true,
   elo: 3200,
   side: 'auto',
   multiPv: 1,
@@ -25,7 +26,7 @@ const defaultBookConfig = {
 let state = { ...defaults };
 let bookConfig = { ...defaultBookConfig };
 
-const checkboxKeys = ['enabled', 'showHud', 'threatArrow', 'moveClassify', 'turbo', 'soundAlert'];
+const checkboxKeys = ['enabled', 'showHud', 'threatArrow', 'moveClassify', 'turbo', 'soundAlert', 'suggestPremove'];
 const whiteOpeningEl = document.getElementById('whiteOpening');
 const blackOpeningEl = document.getElementById('blackOpening');
 const cloudBookEl = document.getElementById('cloudBook');

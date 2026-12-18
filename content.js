@@ -13,6 +13,7 @@
     moveClassify: true,
     turbo: false,
     soundAlert: true,
+    suggestPremove: true,
     elo: 3200,
     side: 'auto',
     multiPv: 1,
@@ -68,6 +69,7 @@
   let polyglotBookResult = null;
   let cloudBookResult = null;
   let currentThreatUci = '';
+  let currentPremove = null; // { uci, oppBestUci, depth, scoreType, scoreVal }
   let currentTrapTip = '';
   let prevPlayerSnapshot = null; // { placement, fen, bookUci, bestUci, bestCp, secondCp }
   let lastClassifiedMove = null; // { afterFen, toSq, code, symbol, label, color, cpLoss }
@@ -122,6 +124,7 @@
       prev.side !== next.side ||
       prev.turbo !== next.turbo ||
       prev.threatArrow !== next.threatArrow ||
+      prev.suggestPremove !== next.suggestPremove ||
       prev.elo !== next.elo;
     const openingChanged =
       prev.whiteOpening !== next.whiteOpening ||
@@ -130,6 +133,9 @@
     settings = next;
     if (!next.enabled) {
       currentThreatUci = '';
+      currentPremove = null;
+    } else if (!next.suggestPremove) {
+      currentPremove = null;
     }
     if (openingChanged) {
       lastAutoOpeningId = null;
@@ -138,7 +144,11 @@
       wasInBookThisGame = false;
     }
     if (engineNeedsRerun) {
+      const hadSentFen = Boolean(lastSentFen);
       lastSentFen = '';
+      if (hadSentFen && (!next.enabled || (lastTurn !== currentPlayerSide && !next.suggestPremove))) {
+        safeSend({ type: 'STOP' });
+      }
     }
     lastArrowRenderKey = '';
     lastHudRenderKey = '';
@@ -1060,6 +1070,10 @@
           color: #fca5a5;
           font-weight: 600;
         }
+        .move-row.r-premove {
+          color: #67e8f9;
+          font-weight: 600;
+        }
         .move-left {
           display: flex;
           align-items: center;
@@ -1075,6 +1089,7 @@
         .move-row.r-book .rank-dot { background: #f59e0b; }
         .move-row.r-elo .rank-dot { background: #9333ea; }
         .move-row.r-threat .rank-dot { background: #dc2626; }
+        .move-row.r-premove .rank-dot { background: #06b6d4; }
         .move-row.r1 .rank-dot { background: #16a34a; }
         .move-row.r2 .rank-dot { background: #0284c7; }
         .move-row.r3 .rank-dot { background: #f97316; }
@@ -1210,6 +1225,7 @@
       settings.elo,
       settings.multiPv,
       settings.depth,
+      settings.suggestPremove,
       activeOpeningId,
       lastDetectedOpeningName,
       wasInBookThisGame,
@@ -1219,6 +1235,7 @@
       currentBookMove?.openingName || '',
       currentTrapTip,
       currentThreatUci,
+      currentPremove ? `${currentPremove.uci}:${currentPremove.oppBestUci}:${currentPremove.depth}:${currentPremove.scoreVal}` : '',
       lastClassifiedMove ? `${lastClassifiedMove.toSq}:${lastClassifiedMove.code}` : '',
       currentSfLine ? `${currentSfLine.uci}:${currentSfLine.scoreVal}` : '',
       engineStateText,
@@ -1295,13 +1312,15 @@
     const eloVal = Number(settings.elo) || 3200;
     const styleLabel = settings.style === 'gm' ? 'GM Style' : 'Pure Engine';
     hudShadow.getElementById('modeTag').textContent = eloVal >= 3200 ? styleLabel : `Elo ${eloVal}`;
-    const topDepth = currentLines[0]?.depth || settings.depth;
+    const isWaitingTurn = lastTurn !== currentPlayerSide;
+    const premoveActive = isWaitingTurn && settings.suggestPremove && Boolean(currentPremove?.uci);
+    const topDepth = premoveActive ? (currentPremove.depth || settings.depth) : (currentLines[0]?.depth || settings.depth);
     hudShadow.getElementById('depthTag').textContent = `d${topDepth}`;
     const sideText = currentPlayerSide === 'w' ? 'White' : 'Black';
-    hudShadow.getElementById('turnLine').textContent = `${sideText} · ${lastTurn === currentPlayerSide ? 'Your turn' : 'Waiting'}`;
+    hudShadow.getElementById('turnLine').textContent = `${sideText} · ${isWaitingTurn ? 'Waiting' : 'Your turn'}`;
     hudShadow.getElementById('stateLabel').textContent = engineStateText;
 
-    const topLine = currentSfLine || currentLines[0];
+    const topLine = premoveActive ? currentPremove : (currentSfLine || currentLines[0]);
     const evalFill = hudShadow.getElementById('evalFill');
     const evalNum = hudShadow.getElementById('evalNum');
 
@@ -1399,6 +1418,24 @@
           </div>
         `);
       }
+    }
+
+    if (premoveActive) {
+      const pFrom = currentPremove.uci.slice(0, 2);
+      const pTo = currentPremove.uci.slice(2, 4);
+      const pPromo = currentPremove.uci.length > 4 ? `=${currentPremove.uci[4].toUpperCase()}` : '';
+      const oppTag = currentPremove.oppBestUci
+        ? `vs ${currentPremove.oppBestUci.slice(0, 2)}–${currentPremove.oppBestUci.slice(2, 4)}`
+        : 'Premove';
+      rows.push(`
+        <div class="move-row r-premove">
+          <div class="move-left">
+            <span class="rank-dot"></span>
+            <span class="move-uci">${pFrom}–${pTo}${pPromo}</span>
+          </div>
+          <span class="move-eval">${oppTag}</span>
+        </div>
+      `);
     }
 
     if (settings.threatArrow && currentThreatUci) {
@@ -1523,7 +1560,7 @@
     return 'M ' + pts.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join(' L ') + ' Z';
   }
 
-  function appendArrowPath(group, uci, orientation, { fill, shaftW, headW, headLen, opacity }) {
+  function appendArrowPath(group, uci, orientation, { fill, shaftW, headW, headLen, opacity, dashed }) {
     const p1 = squareToCenter(uci.slice(0, 2), orientation);
     const p2 = squareToCenter(uci.slice(2, 4), orientation);
     const d = buildArrowPath(p1.x, p1.y, p2.x, p2.y, shaftW, headW, headLen);
@@ -1533,8 +1570,11 @@
     path.setAttribute('d', d);
     path.setAttribute('fill', fill);
     path.setAttribute('fill-opacity', opacity);
-    path.setAttribute('stroke', 'rgba(12, 11, 10, 0.82)');
-    path.setAttribute('stroke-width', '2.2');
+    path.setAttribute('stroke', dashed ? '#083344' : 'rgba(12, 11, 10, 0.82)');
+    path.setAttribute('stroke-width', dashed ? '2.6' : '2.2');
+    if (dashed) {
+      path.setAttribute('stroke-dasharray', '10 5');
+    }
     path.setAttribute('stroke-linejoin', 'round');
     group.appendChild(path);
   }
@@ -1652,6 +1692,8 @@
       settings.enabled,
       settings.threatArrow,
       settings.moveClassify,
+      settings.suggestPremove,
+      lastTurn === currentPlayerSide,
       eloVal,
       orientation,
       settings.multiPv,
@@ -1659,6 +1701,7 @@
       currentBookMove?.uci || '',
       currentSfLine?.uci || '',
       currentThreatUci,
+      currentPremove ? `${currentPremove.uci}:${currentPremove.oppBestUci}` : '',
       lastClassifiedMove ? `${lastClassifiedMove.toSq}:${lastClassifiedMove.code}` : '',
       lines.slice(0, settings.multiPv).map((l) => `${l.rank}:${l.uci}`).join(','),
     ].join('|');
@@ -1681,6 +1724,25 @@
 
     const arrows = [];
     const seenUci = new Set();
+
+    if (lastTurn !== currentPlayerSide) {
+      if (settings.suggestPremove && currentPremove?.uci) {
+        arrows.push({
+          uci: currentPremove.uci,
+          fill: '#06b6d4',
+          shaftW: 13,
+          headW: 32,
+          headLen: 26,
+          opacity: '0.92',
+          dashed: true,
+        });
+      }
+      for (const item of arrows) {
+        appendArrowPath(group, item.uci, orientation, item);
+      }
+      renderClassificationBadge(svg, orientation);
+      return;
+    }
 
     if (bookStatus === 'active' && currentBookMove) {
       arrows.push({
@@ -1852,7 +1914,6 @@
         }
       }
 
-      engineStateText = 'Opponent turn';
       currentLines = [];
       currentSfLine = null;
       currentBookMove = null;
@@ -1860,6 +1921,56 @@
       cloudBookResult = null;
       currentThreatUci = '';
       bookStatus = 'waiting';
+
+      if (settings.suggestPremove) {
+        const castling = bridgeParts?.[2] || computeCastling(grid);
+        const fen = `${placement} ${turn} ${castling} ${lastEpSquare} 0 1`;
+        if (fen !== lastSentFen) {
+          lastSentFen = fen;
+          lastAnalyzeSentAt = Date.now();
+          const reqId = ++analyzeSeq;
+          currentReqId = reqId;
+          currentPremove = null;
+          engineStateText = 'Premove...';
+          renderArrows([], orientation);
+          safeSend({
+            type: 'ANALYZE',
+            fen,
+            reqId,
+            premove: true,
+            multiPv: 1,
+            depth: settings.depth,
+            style: settings.style,
+            turbo: settings.turbo,
+            threatArrow: false,
+            elo: settings.elo,
+          });
+        } else {
+          if (!currentPremove && Date.now() - lastAnalyzeSentAt > 3500) {
+            lastAnalyzeSentAt = Date.now();
+            const reqId = ++analyzeSeq;
+            currentReqId = reqId;
+            engineStateText = 'Premove...';
+            safeSend({
+              type: 'ANALYZE',
+              fen,
+              reqId,
+              premove: true,
+              multiPv: 1,
+              depth: settings.depth,
+              style: settings.style,
+              turbo: settings.turbo,
+              threatArrow: false,
+              elo: settings.elo,
+            });
+          }
+          renderArrows([], orientation);
+        }
+        return;
+      }
+
+      engineStateText = 'Opponent turn';
+      currentPremove = null;
       renderArrows([], orientation);
       if (lastSentFen) {
         lastSentFen = '';
@@ -1867,6 +1978,8 @@
       }
       return;
     }
+
+    currentPremove = null;
 
     const castling = bridgeParts?.[2] || computeCastling(grid);
     const fen = `${placement} ${turn} ${castling} ${lastEpSquare} 0 1`;
@@ -1973,6 +2086,20 @@
         lastSentFen = '';
       }
       if (boardRef) ensureOverlay(boardRef);
+      return;
+    }
+    if (msg.type === 'PREMOVE_UPDATE' && msg.fen === lastSentFen && (!msg.reqId || msg.reqId === currentReqId)) {
+      currentPremove = msg.premoveUci
+        ? {
+            uci: msg.premoveUci,
+            oppBestUci: msg.oppBestUci || '',
+            depth: msg.depth || 0,
+            scoreType: msg.scoreType || 'cp',
+            scoreVal: msg.scoreVal || 0,
+          }
+        : null;
+      engineStateText = currentPremove ? 'Premove' : 'Waiting';
+      if (boardRef) renderArrows([], getOrientation(boardRef));
       return;
     }
     if (msg.type === 'THREAT_UPDATE' && msg.fen === lastSentFen && (!msg.reqId || msg.reqId === currentReqId)) {
