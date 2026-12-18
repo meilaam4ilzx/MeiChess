@@ -350,7 +350,7 @@ function startSearch({
 
   const targetHash = currentTurbo ? 128 : 32;
   const baseTime = currentPremoveMode
-    ? (currentTurbo ? 1100 : 800)
+    ? (currentTurbo ? 800 : 550)
     : effectiveDepth >= 20 ? 5500 : effectiveDepth >= 16 ? 3000 : isSubNative ? 650 : 1200;
   const moveTime = isMax && !currentPremoveMode && currentTurbo ? Math.round(baseTime * 1.5) : baseTime;
 
@@ -545,9 +545,9 @@ function scorePremoveCandidates(fen, branches, probeResults) {
         // oppCp is opponent's POV before oppUci; probedCp is opponent's POV after candUci.
         const cpLoss = Math.max(0, probedCp - b.oppCp);
         worstCpLoss = Math.max(worstCpLoss, cpLoss);
-        if (cpLoss >= 200 || (cpLoss >= 100 && b.weight >= 0.12)) {
+        if (cpLoss >= 220 || (cpLoss >= 130 && b.weight >= 0.12)) {
           hasBlunderOrMistake = true;
-        } else if (cpLoss < 50) {
+        } else if (cpLoss < 60) {
           safeWeight += b.weight;
         } else {
           safeWeight += b.weight * 0.5;
@@ -619,14 +619,14 @@ function startPremoveVerification(fen, reqId, oppMove = '', ponderMove = '') {
     for (let bi = 0; bi < branches.length; bi++) {
       const b = branches[bi];
       if (candUci === b.ponderUci) continue;
-      if (b.weight < 0.08 && bi > 1) continue;
+      if (b.weight < 0.12 && bi > 1) continue;
       const afterFen = isLegalAfterOppMove(fen, b.uci, candUci);
       if (afterFen) {
         probes.push({ key: `${bi}:${candUci}`, searchFen: afterFen });
       }
-      if (probes.length >= 4) break;
+      if (probes.length >= 2) break;
     }
-    if (probes.length >= 4) break;
+    if (probes.length >= 2) break;
   }
 
   if (!probes.length) {
@@ -742,15 +742,11 @@ function handleLine(line) {
     });
 
     if (currentPremoveMode) {
-      if (multipv >= Math.min(4, pvMap.size) && depth >= 7 && depth > lastEmittedDepth) {
-        lastEmittedDepth = depth;
-        emitPremoveUpdate(false);
-      }
       return;
     }
 
     // Only emit early progressive depths at Max strength; Elo-limited modes emit once `bestmove` settles.
-    const minEmitDepth = Math.min(9, currentTargetDepth);
+    const minEmitDepth = Math.min(11, currentTargetDepth);
     if (currentElo >= 3200 && depth >= minEmitDepth && multipv >= currentSearchMultiPv && depth > lastEmittedDepth) {
       lastEmittedDepth = depth;
       emitUpdate(depth >= currentTargetDepth);

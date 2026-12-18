@@ -71,6 +71,7 @@
   let currentThreatUci = '';
   let currentPremove = null; // { uci, oppBestUci, confidencePct, depth, scoreType, scoreVal }
   let currentPremoves = [];
+  let premoveFinalReceived = false;
   let currentTrapTip = '';
   let prevPlayerSnapshot = null; // { placement, fen, bookUci, bestUci, bestCp, secondCp }
   let lastClassifiedMove = null; // { afterFen, toSq, code, symbol, label, color, cpLoss }
@@ -1890,8 +1891,11 @@
     const playerSide = settings.side === 'auto' ? orientation : settings.side;
     currentPlayerSide = playerSide;
 
-    const useBridge = lastBridgeState && lastBridgeState.placement === placement;
-    const bridgeParts = useBridge ? lastBridgeState.fen.trim().split(/\s+/) : null;
+    const rawBridgeFen = !isLichess() ? document.documentElement.getAttribute('data-meichess-fen') : null;
+    const bridgeMatch = rawBridgeFen && rawBridgeFen.trim().split(/\s+/)[0] === placement;
+    const bridgeParts = bridgeMatch
+      ? rawBridgeFen.trim().split(/\s+/)
+      : (lastBridgeState && lastBridgeState.placement === placement ? lastBridgeState.fen.trim().split(/\s+/) : null);
 
     let turn = lastTurn;
     if (bridgeParts && (bridgeParts[1] === 'w' || bridgeParts[1] === 'b')) {
@@ -1983,6 +1987,7 @@
           currentReqId = reqId;
           currentPremove = null;
           currentPremoves = [];
+          premoveFinalReceived = false;
           engineStateText = 'Premove...';
           renderArrows([], orientation);
           safeSend({
@@ -1998,7 +2003,7 @@
             elo: settings.elo,
           });
         } else {
-          if (!currentPremove && Date.now() - lastAnalyzeSentAt > 3500) {
+          if (!currentPremove && !premoveFinalReceived && Date.now() - lastAnalyzeSentAt > 3500) {
             lastAnalyzeSentAt = Date.now();
             const reqId = ++analyzeSeq;
             currentReqId = reqId;
@@ -2135,14 +2140,17 @@
       return;
     }
     if (msg.type === 'ENGINE_STATUS') {
-      engineStateText = msg.text || engineStateText;
-      if (msg.state === 'ready' && lastSentFen && !currentLines.length) {
-        lastSentFen = '';
+      if (lastTurn === currentPlayerSide) {
+        engineStateText = msg.text || engineStateText;
+        if (msg.state === 'ready' && lastSentFen && !currentLines.length) {
+          lastSentFen = '';
+        }
       }
       if (boardRef) ensureOverlay(boardRef);
       return;
     }
     if (msg.type === 'PREMOVE_UPDATE' && msg.fen === lastSentFen && (!msg.reqId || msg.reqId === currentReqId)) {
+      if (msg.isFinal) premoveFinalReceived = true;
       const list = Array.isArray(msg.premoves) && msg.premoves.length
         ? msg.premoves
         : msg.premoveUci
