@@ -147,7 +147,7 @@
       lastActiveBookLabel = '';
       wasInBookThisGame = false;
     }
-    if (engineNeedsRerun) {
+    if (engineNeedsRerun || (openingChanged && lastTurn !== currentPlayerSide)) {
       const hadSentFen = Boolean(lastSentFen);
       lastSentFen = '';
       if (hadSentFen && (!next.enabled || (lastTurn !== currentPlayerSide && !next.suggestPremove))) {
@@ -719,6 +719,33 @@
       isGambit: remote.source === 'polyglot',
       extraMoves: remote.moves,
     };
+  }
+
+  function resolvePremoveBookMove(fen, oppBestUci) {
+    const activeOpeningId = currentPlayerSide === 'w' ? settings.whiteOpening : settings.blackOpening;
+    if (!activeOpeningId || activeOpeningId === 'none' || !globalThis.Chess || !fen || !oppBestUci || oppBestUci.length < 4) {
+      return null;
+    }
+    try {
+      const c = new globalThis.Chess(fen);
+      const moved = c.move({
+        from: oppBestUci.slice(0, 2),
+        to: oppBestUci.slice(2, 4),
+        promotion: oppBestUci[4] || undefined,
+      });
+      if (!moved) return null;
+      const nextPlacement = c.fen().split(' ')[0];
+      const book = lookupOpening(activeOpeningId, nextPlacement, currentPlayerSide, currentPlayerSide);
+      if (!book?.uci) return null;
+      const legalCheck = c.move({
+        from: book.uci.slice(0, 2),
+        to: book.uci.slice(2, 4),
+        promotion: book.uci[4] || undefined,
+      });
+      return legalCheck ? { ...book, source: 'builtin' } : null;
+    } catch {
+      return null;
+    }
   }
 
   function resolveCurrentBook(activeOpeningId, placement, turn, playerSide) {
@@ -1426,21 +1453,27 @@
 
     if (premoveActive) {
       const list = currentPremoves.length ? currentPremoves : [currentPremove];
-      for (const pm of list.slice(0, Math.max(1, Math.min(2, settings.multiPv)))) {
+      const showLimit = eloVal < 3200 ? 2 : Math.max(1, Math.min(2, settings.multiPv));
+      for (const pm of list.slice(0, showLimit)) {
         const pFrom = pm.uci.slice(0, 2);
         const pTo = pm.uci.slice(2, 4);
         const pPromo = pm.uci.length > 4 ? `=${pm.uci[4].toUpperCase()}` : '';
         const pct = Math.max(1, Math.min(100, Number(pm.confidencePct) || 50));
-        const oppTag = pm.oppBestUci
-          ? `${pct}% · vs ${pm.oppBestUci.slice(0, 2)}–${pm.oppBestUci.slice(2, 4)}`
-          : `${pct}%`;
+        const rowClass = pm.isBook ? 'r-book' : pm.isElo ? 'r-elo' : 'r-premove';
+        const roleTag = pm.isBook
+          ? (pm.isGambit ? 'Gambit' : 'Book')
+          : pm.isElo
+            ? `Elo ${eloVal}`
+            : pm.isSfRef
+              ? 'SF'
+              : (pm.oppBestUci ? `vs ${pm.oppBestUci.slice(0, 2)}–${pm.oppBestUci.slice(2, 4)}` : 'Premove');
         rows.push(`
-          <div class="move-row r-premove">
+          <div class="move-row ${rowClass}">
             <div class="move-left">
               <span class="rank-dot"></span>
               <span class="move-uci">${pFrom}–${pTo}${pPromo}</span>
             </div>
-            <span class="move-eval">${oppTag}</span>
+            <span class="move-eval">${pct}% · ${roleTag}</span>
           </div>
         `);
       }
@@ -1737,17 +1770,22 @@
       const list = settings.suggestPremove
         ? (currentPremoves.length ? currentPremoves : (currentPremove?.uci ? [currentPremove] : []))
         : [];
-      const maxPm = Math.max(1, Math.min(2, settings.multiPv));
+      const maxPm = eloVal < 3200 ? 2 : Math.max(1, Math.min(2, settings.multiPv));
       const shown = list.slice(0, maxPm).filter((p) => p?.uci);
 
       for (let i = shown.length - 1; i >= 0; i--) {
         const pm = shown[i];
+        const fill = pm.isBook
+          ? '#f59e0b'
+          : pm.isElo
+            ? '#9333ea'
+            : (i === 0 || pm.isSfRef ? '#06b6d4' : '#38bdf8');
         appendArrowPath(group, pm.uci, orientation, {
-          fill: i === 0 ? '#06b6d4' : '#38bdf8',
-          shaftW: i === 0 ? 13 : 10.5,
-          headW: i === 0 ? 32 : 26,
-          headLen: i === 0 ? 26 : 21,
-          opacity: i === 0 ? '0.92' : '0.82',
+          fill,
+          shaftW: i === 0 ? 13 : 11,
+          headW: i === 0 ? 32 : 27,
+          headLen: i === 0 ? 26 : 22,
+          opacity: i === 0 ? '0.92' : '0.85',
           dashed: true,
         });
       }
@@ -1767,6 +1805,11 @@
         const h = 22;
         const bx = Math.max(w / 2 + 4, Math.min(800 - w / 2 - 4, c.x + 20));
         const by = Math.max(h / 2 + 4, Math.min(800 - h / 2 - 4, c.y - 24));
+        const pillFill = pm.isBook
+          ? '#d97706'
+          : pm.isElo
+            ? '#7e22ce'
+            : (i === 0 || pm.isSfRef ? '#0891b2' : '#0369a1');
 
         const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
         rect.setAttribute('x', String(bx - w / 2));
@@ -1774,7 +1817,7 @@
         rect.setAttribute('width', String(w));
         rect.setAttribute('height', String(h));
         rect.setAttribute('rx', '6');
-        rect.setAttribute('fill', i === 0 ? '#0891b2' : '#0369a1');
+        rect.setAttribute('fill', pillFill);
         rect.setAttribute('stroke', '#ecfeff');
         rect.setAttribute('stroke-width', '1.6');
 
@@ -2151,7 +2194,7 @@
     }
     if (msg.type === 'PREMOVE_UPDATE' && msg.fen === lastSentFen && (!msg.reqId || msg.reqId === currentReqId)) {
       if (msg.isFinal) premoveFinalReceived = true;
-      const list = Array.isArray(msg.premoves) && msg.premoves.length
+      let list = Array.isArray(msg.premoves) && msg.premoves.length
         ? msg.premoves
         : msg.premoveUci
           ? [{
@@ -2163,6 +2206,25 @@
               scoreVal: msg.scoreVal || 0,
             }]
           : [];
+
+      const bookPm = resolvePremoveBookMove(lastSentFen, msg.oppBestUci);
+      if (bookPm) {
+        currentBookMove = bookPm;
+        bookStatus = 'active';
+        const bookEntry = {
+          uci: bookPm.uci,
+          oppBestUci: msg.oppBestUci || '',
+          confidencePct: Math.max(85, Math.min(99, Number(msg.confidencePct) || 88)),
+          isBook: true,
+          isGambit: Boolean(bookPm.isGambit),
+          openingName: bookPm.openingName || '',
+          depth: msg.depth || 0,
+          scoreType: msg.scoreType || 'cp',
+          scoreVal: msg.scoreVal || 0,
+        };
+        list = [bookEntry, ...list.filter((p) => p.uci !== bookPm.uci)];
+      }
+
       currentPremoves = list;
       currentPremove = list[0] || null;
       engineStateText = currentPremove ? 'Premove' : (msg.isFinal ? 'No safe premove' : 'Waiting');

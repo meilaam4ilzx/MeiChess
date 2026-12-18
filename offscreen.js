@@ -577,15 +577,40 @@ function scorePremoveCandidates(fen, branches, probeResults) {
 
 function emitScoredPremove(fen, reqId, scored, branches, isFinal) {
   if (fen !== latestRequestedFen || reqId !== latestRequestedReqId) return;
-  const top = scored[0] || null;
+  const sfBest = scored[0] || null;
+  let outList = scored.slice(0, 2);
+  let primary = sfBest;
+
+  if (currentElo < 3200 && sfBest) {
+    let eloPick = sfBest;
+    if (scored.length >= 2) {
+      const alt = scored[1];
+      if (currentElo < 1200 && alt.confidencePct >= 50) {
+        eloPick = alt;
+      } else if (currentElo < 2000 && alt.confidencePct >= 65) {
+        eloPick = alt;
+      }
+    }
+    if (eloPick.uci !== sfBest.uci) {
+      outList = [
+        { ...eloPick, isElo: true },
+        { ...sfBest, isSfRef: true },
+      ];
+      primary = outList[0];
+    } else {
+      outList = [{ ...sfBest, isEloMatch: true }];
+      primary = outList[0];
+    }
+  }
+
   const ref = branches[0];
   sendToBackground({
     type: 'PREMOVE_UPDATE',
     fen,
     reqId,
-    premoveUci: top ? top.uci : '',
-    confidencePct: top ? top.confidencePct : 0,
-    premoves: scored.slice(0, 2),
+    premoveUci: primary ? primary.uci : '',
+    confidencePct: primary ? primary.confidencePct : 0,
+    premoves: outList,
     oppBestUci: ref?.uci || '',
     depth: ref?.depth || 0,
     scoreType: ref?.scoreType || 'cp',
