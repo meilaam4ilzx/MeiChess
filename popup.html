@@ -176,6 +176,10 @@
       grid-template-columns: 1fr 1fr;
     }
 
+    .seg-group.seg-4 {
+      grid-template-columns: repeat(4, 1fr);
+    }
+
     .seg-btn {
       background: transparent;
       border: 1px solid transparent;
@@ -480,6 +484,16 @@
           <button class="seg-btn active" data-val="16">16</button>
           <button class="seg-btn" data-val="20">20</button>
         </div>
+      </div>
+    </div>
+
+    <div>
+      <span class="field-label">Effect</span>
+      <div class="seg-group seg-4" id="effectGroup">
+        <button class="seg-btn" data-val="classic">Classic</button>
+        <button class="seg-btn active" data-val="smooth">Smooth</button>
+        <button class="seg-btn" data-val="neon">Neon</button>
+        <button class="seg-btn" data-val="tactical">Tactical</button>
       </div>
     </div>
 

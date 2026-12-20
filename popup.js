@@ -8,6 +8,7 @@ const defaults = {
   turbo: false,
   soundAlert: true,
   suggestPremove: true,
+  arrowEffect: 'smooth',
   elo: 3200,
   side: 'auto',
   multiPv: 1,
@@ -135,6 +136,7 @@ function syncUiFromState() {
   setActiveGroup('styleGroup', state.style);
   setActiveGroup('multiPvGroup', state.multiPv);
   setActiveGroup('depthGroup', state.depth);
+  setActiveGroup('effectGroup', state.arrowEffect || 'smooth');
   refreshBinStatus();
 }
 
@@ -218,3 +220,4 @@ bindGroup('sideGroup', 'side', false);
 bindGroup('styleGroup', 'style', false);
 bindGroup('multiPvGroup', 'multiPv', true);
 bindGroup('depthGroup', 'depth', true);
+bindGroup('effectGroup', 'arrowEffect', false);

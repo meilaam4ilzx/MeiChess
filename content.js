@@ -14,6 +14,7 @@
     turbo: false,
     soundAlert: true,
     suggestPremove: true,
+    arrowEffect: 'smooth',
     elo: 3200,
     side: 'auto',
     multiPv: 1,
@@ -982,7 +983,7 @@
           width: 50%;
           background: #e8e4db;
           border-radius: 2px;
-          transition: width 0.2s ease;
+          transition: width 280ms cubic-bezier(0.22, 1, 0.36, 1);
         }
         .select-wrap {
           position: relative;
@@ -1150,6 +1151,13 @@
           border-top: 1px solid #2a2824;
           font-size: 10px;
           color: #6e6a62;
+        }
+        @keyframes meiRowIn {
+          from { opacity: 0; transform: translateY(3px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+        .move-row {
+          animation: meiRowIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
         }
       </style>
       <div class="hud">
@@ -1504,6 +1512,38 @@
       svg.setAttribute('preserveAspectRatio', 'none');
       svg.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483646;';
 
+      const styleEl = document.createElementNS('http://www.w3.org/2000/svg', 'style');
+      styleEl.textContent = `
+        @keyframes meiArrowIn {
+          from { opacity: 0; transform: scale(0.92); }
+          to { opacity: 1; transform: scale(1); }
+        }
+        @keyframes meiBadgePop {
+          from { opacity: 0; transform: scale(0.72); }
+          to { opacity: 1; transform: scale(1); }
+        }
+        @keyframes meiTargetPulse {
+          0%, 100% { opacity: 0.78; transform: scale(0.94); }
+          50% { opacity: 0.32; transform: scale(1.08); }
+        }
+        .mei-anim-arrow {
+          transform-box: fill-box;
+          transform-origin: center;
+          animation: meiArrowIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+        }
+        .mei-anim-badge {
+          transform-box: fill-box;
+          transform-origin: center;
+          animation: meiBadgePop 240ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+        }
+        .mei-target-ring {
+          transform-box: fill-box;
+          transform-origin: center;
+          animation: meiTargetPulse 1.3s ease-in-out infinite;
+        }
+      `;
+      svg.appendChild(styleEl);
+
       const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
       g.setAttribute('id', 'sf-ext-arrows');
       svg.appendChild(g);
@@ -1559,10 +1599,10 @@
   }
 
   /**
-   * Builds a clean unified polygon arrow path (no <marker> or SVG <filter> needed,
-   * so vertical & horizontal moves like e2e4 or O-O render reliably in Chromium).
+   * Builds a unified polygon arrow path with a rounded tail cap and optional
+   * perpendicular offset so overlapping arrows never collide.
    */
-  function buildArrowPath(x1, y1, x2, y2, shaftW, headW, headLen) {
+  function buildArrowPath(x1, y1, x2, y2, shaftW, headW, headLen, offsetPx = 0) {
     const dx = x2 - x1;
     const dy = y2 - y1;
     const len = Math.hypot(dx, dy);
@@ -1573,40 +1613,62 @@
     const px = -uy;
     const py = ux;
 
-    const startOffset = 15;
+    const ox = px * offsetPx;
+    const oy = py * offsetPx;
+    const startOffset = 16;
     const endOffset = 10;
     const usableLen = Math.max(20, len - startOffset - endOffset);
-    const actualHeadLen = Math.min(headLen, usableLen * 0.45);
+    const actualHeadLen = Math.min(headLen, usableLen * 0.44);
 
-    const sx = x1 + ux * startOffset;
-    const sy = y1 + uy * startOffset;
-    const tx = x2 - ux * endOffset;
-    const ty = y2 - uy * endOffset;
+    const sx = x1 + ux * startOffset + ox;
+    const sy = y1 + uy * startOffset + oy;
+    const tx = x2 - ux * endOffset + ox;
+    const ty = y2 - uy * endOffset + oy;
     const bx = tx - ux * actualHeadLen;
     const by = ty - uy * actualHeadLen;
 
     const sw = shaftW / 2;
     const hw = headW / 2;
 
-    const pts = [
-      [sx + px * sw, sy + py * sw],
-      [bx + px * sw, by + py * sw],
-      [bx + px * hw, by + py * hw],
-      [tx, ty],
-      [bx - px * hw, by - py * hw],
-      [bx - px * sw, by - py * sw],
-      [sx - px * sw, sy - py * sw],
-    ];
+    const tailTopX = sx + px * sw;
+    const tailTopY = sy + py * sw;
+    const tailBotX = sx - px * sw;
+    const tailBotY = sy - py * sw;
 
-    return 'M ' + pts.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join(' L ') + ' Z';
+    return [
+      `M ${tailTopX.toFixed(1)} ${tailTopY.toFixed(1)}`,
+      `L ${(bx + px * sw).toFixed(1)} ${(by + py * sw).toFixed(1)}`,
+      `L ${(bx + px * hw).toFixed(1)} ${(by + py * hw).toFixed(1)}`,
+      `L ${tx.toFixed(1)} ${ty.toFixed(1)}`,
+      `L ${(bx - px * hw).toFixed(1)} ${(by - py * hw).toFixed(1)}`,
+      `L ${(bx - px * sw).toFixed(1)} ${(by - py * sw).toFixed(1)}`,
+      `L ${tailBotX.toFixed(1)} ${tailBotY.toFixed(1)}`,
+      `A ${sw.toFixed(1)} ${sw.toFixed(1)} 0 0 1 ${tailTopX.toFixed(1)} ${tailTopY.toFixed(1)}`,
+      'Z',
+    ].join(' ');
   }
 
-  function appendArrowPath(group, uci, orientation, { fill, shaftW, headW, headLen, opacity, dashed }) {
+  function appendTacticalRing(group, sq, orientation, color) {
+    if (!sq || sq.length < 2) return;
+    const c = squareToCenter(sq, orientation);
+    const ring = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    ring.setAttribute('cx', String(c.x));
+    ring.setAttribute('cy', String(c.y));
+    ring.setAttribute('r', '40');
+    ring.setAttribute('fill', 'none');
+    ring.setAttribute('stroke', color);
+    ring.setAttribute('stroke-width', '3.5');
+    ring.setAttribute('class', 'mei-target-ring');
+    group.appendChild(ring);
+  }
+
+  function appendArrowPath(group, uci, orientation, { fill, shaftW, headW, headLen, opacity, dashed, offsetPx = 0 }) {
     const p1 = squareToCenter(uci.slice(0, 2), orientation);
     const p2 = squareToCenter(uci.slice(2, 4), orientation);
-    const d = buildArrowPath(p1.x, p1.y, p2.x, p2.y, shaftW, headW, headLen);
+    const d = buildArrowPath(p1.x, p1.y, p2.x, p2.y, shaftW, headW, headLen, offsetPx);
     if (!d) return;
 
+    const eff = settings.arrowEffect || 'smooth';
     const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
     path.setAttribute('d', d);
     path.setAttribute('fill', fill);
@@ -1617,6 +1679,16 @@
       path.setAttribute('stroke-dasharray', '10 5');
     }
     path.setAttribute('stroke-linejoin', 'round');
+
+    if (eff !== 'classic') {
+      path.setAttribute('class', 'mei-anim-arrow');
+      if (eff === 'neon') {
+        path.style.filter = `drop-shadow(0 0 6px ${fill})`;
+      } else if (eff === 'smooth') {
+        path.style.filter = 'drop-shadow(0 2px 4px rgba(0, 0, 0, 0.42))';
+      }
+    }
+
     group.appendChild(path);
   }
 
@@ -1720,6 +1792,12 @@
     txt.setAttribute('font-family', "-apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif");
     txt.textContent = lastClassifiedMove.symbol;
 
+    const eff = settings.arrowEffect || 'smooth';
+    if (eff !== 'classic') {
+      badgeGroup.setAttribute('class', 'mei-anim-badge');
+    } else {
+      badgeGroup.removeAttribute('class');
+    }
     badgeGroup.appendChild(circle);
     badgeGroup.appendChild(txt);
   }
@@ -1734,6 +1812,7 @@
       settings.threatArrow,
       settings.moveClassify,
       settings.suggestPremove,
+      settings.arrowEffect || 'smooth',
       lastTurn === currentPlayerSide,
       eloVal,
       orientation,
@@ -1773,6 +1852,7 @@
       const maxPm = eloVal < 3200 ? 2 : Math.max(1, Math.min(2, settings.multiPv));
       const shown = list.slice(0, maxPm).filter((p) => p?.uci);
 
+      const eff = settings.arrowEffect || 'smooth';
       for (let i = shown.length - 1; i >= 0; i--) {
         const pm = shown[i];
         const fill = pm.isBook
@@ -1780,6 +1860,10 @@
           : pm.isElo
             ? '#9333ea'
             : (i === 0 || pm.isSfRef ? '#06b6d4' : '#38bdf8');
+        const offsetPx = shown.length > 1 && pm.uci.slice(0, 2) === shown[0].uci.slice(0, 2) && i === 1 ? 8 : 0;
+        if (eff === 'tactical' && i === 0) {
+          appendTacticalRing(group, pm.uci.slice(2, 4), orientation, fill);
+        }
         appendArrowPath(group, pm.uci, orientation, {
           fill,
           shaftW: i === 0 ? 13 : 11,
@@ -1787,6 +1871,7 @@
           headLen: i === 0 ? 26 : 22,
           opacity: i === 0 ? '0.92' : '0.85',
           dashed: true,
+          offsetPx,
         });
       }
 
@@ -1831,8 +1916,13 @@
         txt.setAttribute('font-family', "-apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif");
         txt.textContent = label;
 
-        group.appendChild(rect);
-        group.appendChild(txt);
+        const pillWrap = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        if (eff !== 'classic') {
+          pillWrap.setAttribute('class', 'mei-anim-badge');
+        }
+        pillWrap.appendChild(rect);
+        pillWrap.appendChild(txt);
+        group.appendChild(pillWrap);
       }
 
       renderClassificationBadge(svg, orientation);
@@ -1895,7 +1985,11 @@
     }
 
     // Draw opponent's crimson Threat Arrow beneath player arrows so warnings never obscure best moves.
+    const eff = settings.arrowEffect || 'smooth';
     if (settings.threatArrow && currentThreatUci && !seenUci.has(currentThreatUci)) {
+      if (eff === 'tactical') {
+        appendTacticalRing(group, currentThreatUci.slice(2, 4), orientation, '#dc2626');
+      }
       appendArrowPath(group, currentThreatUci, orientation, {
         fill: '#dc2626',
         shaftW: 11,
@@ -1905,7 +1999,21 @@
       });
     }
 
+    // Offset parallel/reverse overlapping arrows slightly so both remain readable
+    for (let i = 0; i < arrows.length; i++) {
+      for (let j = i + 1; j < arrows.length; j++) {
+        const a = arrows[i].uci;
+        const b = arrows[j].uci;
+        if (a.slice(0, 2) === b.slice(0, 2) || (a.slice(0, 2) === b.slice(2, 4) && a.slice(2, 4) === b.slice(0, 2))) {
+          arrows[j].offsetPx = 7;
+        }
+      }
+    }
+
     // Draw secondary arrows underneath so the primary arrow stays clean on top
+    if (eff === 'tactical' && arrows[0]?.uci) {
+      appendTacticalRing(group, arrows[0].uci.slice(2, 4), orientation, arrows[0].fill);
+    }
     for (const item of arrows.reverse()) {
       appendArrowPath(group, item.uci, orientation, item);
     }
