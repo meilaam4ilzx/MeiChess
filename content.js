@@ -89,6 +89,8 @@
   let lastArrowRenderKey = '';
   let lastHudRenderKey = '';
   let lastRectKey = '';
+  let animatedArrowsFen = '';
+  let animatedArrowKeys = new Set();
 
   let svgOverlay = null;
   let hudHost = null;
@@ -1515,21 +1517,21 @@
       const styleEl = document.createElementNS('http://www.w3.org/2000/svg', 'style');
       styleEl.textContent = `
         @keyframes meiArrowIn {
-          from { opacity: 0; transform: scale(0.92); }
+          from { opacity: 0; transform: scale(0.97); }
           to { opacity: 1; transform: scale(1); }
         }
         @keyframes meiBadgePop {
-          from { opacity: 0; transform: scale(0.72); }
+          from { opacity: 0; transform: scale(0.82); }
           to { opacity: 1; transform: scale(1); }
         }
         @keyframes meiTargetPulse {
-          0%, 100% { opacity: 0.78; transform: scale(0.94); }
-          50% { opacity: 0.32; transform: scale(1.08); }
+          0%, 100% { opacity: 0.78; transform: scale(0.95); }
+          50% { opacity: 0.32; transform: scale(1.07); }
         }
         .mei-anim-arrow {
           transform-box: fill-box;
           transform-origin: center;
-          animation: meiArrowIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+          animation: meiArrowIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
         }
         .mei-anim-badge {
           transform-box: fill-box;
@@ -1681,7 +1683,11 @@
     path.setAttribute('stroke-linejoin', 'round');
 
     if (eff !== 'classic') {
-      path.setAttribute('class', 'mei-anim-arrow');
+      const animKey = `${uci}:${fill}`;
+      if (!animatedArrowKeys.has(animKey)) {
+        animatedArrowKeys.add(animKey);
+        path.setAttribute('class', 'mei-anim-arrow');
+      }
       if (eff === 'neon') {
         path.style.filter = `drop-shadow(0 0 6px ${fill})`;
       } else if (eff === 'smooth') {
@@ -1828,6 +1834,12 @@
 
     if (arrowKey === lastArrowRenderKey) return;
     lastArrowRenderKey = arrowKey;
+
+    const fenScope = `${lastSentFen}|${settings.arrowEffect || 'smooth'}`;
+    if (fenScope !== animatedArrowsFen) {
+      animatedArrowsFen = fenScope;
+      animatedArrowKeys = new Set();
+    }
 
     const group = svg.querySelector('#sf-ext-arrows');
     group.innerHTML = '';
