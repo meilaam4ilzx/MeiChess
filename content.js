@@ -1154,13 +1154,6 @@
           font-size: 10px;
           color: #6e6a62;
         }
-        @keyframes meiRowIn {
-          from { opacity: 0; transform: translateY(3px); }
-          to { opacity: 1; transform: translateY(0); }
-        }
-        .move-row {
-          animation: meiRowIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
-        }
       </style>
       <div class="hud">
         <div class="hud-head" id="dragHandle">
