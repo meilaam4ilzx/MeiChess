@@ -8,6 +8,9 @@ const defaults = {
   turbo: false,
   soundAlert: true,
   suggestPremove: true,
+  syzygy: true,
+  tacticalScan: true,
+  timeTrouble: true,
   arrowEffect: 'smooth',
   elo: 3200,
   side: 'auto',
@@ -27,7 +30,7 @@ const defaultBookConfig = {
 let state = { ...defaults };
 let bookConfig = { ...defaultBookConfig };
 
-const checkboxKeys = ['enabled', 'showHud', 'threatArrow', 'moveClassify', 'turbo', 'soundAlert', 'suggestPremove'];
+const checkboxKeys = ['enabled', 'showHud', 'threatArrow', 'moveClassify', 'turbo', 'soundAlert', 'suggestPremove', 'syzygy', 'tacticalScan', 'timeTrouble'];
 const whiteOpeningEl = document.getElementById('whiteOpening');
 const blackOpeningEl = document.getElementById('blackOpening');
 const cloudBookEl = document.getElementById('cloudBook');

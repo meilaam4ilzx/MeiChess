@@ -306,6 +306,7 @@ function startSearch({
   fen,
   reqId = 0,
   premove = false,
+  maxMoveTimeMs = 0,
   multiPv = 1,
   depth = 16,
   style = 'gm',
@@ -352,7 +353,11 @@ function startSearch({
   const baseTime = currentPremoveMode
     ? (currentTurbo ? 800 : 550)
     : effectiveDepth >= 20 ? 5500 : effectiveDepth >= 16 ? 3000 : isSubNative ? 650 : 1200;
-  const moveTime = isMax && !currentPremoveMode && currentTurbo ? Math.round(baseTime * 1.5) : baseTime;
+  let moveTime = isMax && !currentPremoveMode && currentTurbo ? Math.round(baseTime * 1.5) : baseTime;
+  const capMs = Number(maxMoveTimeMs) || 0;
+  if (capMs > 0) {
+    moveTime = Math.min(moveTime, capMs);
+  }
 
   // Under 1320 we run full-strength MultiPV=10 at depth 8 so we get BOTH true Stockfish #1 and Elo 400..1300 in one search.
   const wantLimit = isNativeLimited;
@@ -1168,6 +1173,43 @@ async function fetchLichessExplorer(fen, cloudMode) {
   }
 }
 
+const syzygyCache = new Map();
+const MAX_SYZYGY_CACHE = 200;
+
+async function fetchSyzygyTablebase(fen) {
+  if (syzygyCache.has(fen)) {
+    return syzygyCache.get(fen);
+  }
+  const url = `https://tablebase.lichess.ovh/standard?fen=${encodeURIComponent(fen)}`;
+  try {
+    const resp = await fetch(url, { signal: AbortSignal.timeout(2000) });
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    const rawMoves = Array.isArray(data?.moves) ? data.moves : [];
+    const moves = rawMoves.slice(0, 3).map((m) => ({
+      uci: m.uci,
+      san: m.san || '',
+      category: m.category || '',
+      dtz: m.dtz ?? null,
+      dtm: m.dtm ?? null,
+      checkmate: Boolean(m.checkmate),
+    }));
+    const result = {
+      category: data?.category || '',
+      dtz: data?.dtz ?? null,
+      dtm: data?.dtm ?? null,
+      moves,
+    };
+    if (syzygyCache.size >= MAX_SYZYGY_CACHE) {
+      syzygyCache.delete(syzygyCache.keys().next().value);
+    }
+    syzygyCache.set(fen, result);
+    return result;
+  } catch {
+    return null;
+  }
+}
+
 async function lookupBooksForAnalyze(req) {
   const { fen } = req;
   const reqId = req.reqId || 0;
@@ -1213,6 +1255,22 @@ async function lookupBooksForAnalyze(req) {
         bookName: cloud.bookName,
         openingName: cloud.openingName,
         moves: cloud.moves,
+      });
+    }
+  }
+
+  if (countPiecesFromFen(fen) <= 7) {
+    const tb = await fetchSyzygyTablebase(fen);
+    if (fen !== latestRequestedFen || reqId !== latestRequestedReqId) return;
+    if (tb && tb.moves.length > 0) {
+      sendToBackground({
+        type: 'SYZYGY_RESULT',
+        fen,
+        reqId,
+        category: tb.category,
+        dtz: tb.dtz,
+        dtm: tb.dtm,
+        moves: tb.moves,
       });
     }
   }

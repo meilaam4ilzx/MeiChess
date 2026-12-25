@@ -14,6 +14,9 @@
     turbo: false,
     soundAlert: true,
     suggestPremove: true,
+    syzygy: true,
+    tacticalScan: true,
+    timeTrouble: true,
     arrowEffect: 'smooth',
     elo: 3200,
     side: 'auto',
@@ -73,6 +76,12 @@
   let currentPremove = null; // { uci, oppBestUci, confidencePct, depth, scoreType, scoreVal }
   let currentPremoves = [];
   let premoveFinalReceived = false;
+  let currentSyzygy = null; // { category, dtz, dtm, moves }
+  let currentHangingSquares = []; // [{ sq, kind: 'target' | 'danger' }]
+  let currentTimeModeTag = '';
+  let gameMoves = [];
+  let gameAccuracySamples = [];
+  let ratedFensSet = new Set();
   let currentTrapTip = '';
   let prevPlayerSnapshot = null; // { placement, fen, bookUci, bestUci, bestCp, secondCp }
   let lastClassifiedMove = null; // { afterFen, toSq, code, symbol, label, color, cpLoss }
@@ -130,6 +139,8 @@
       prev.turbo !== next.turbo ||
       prev.threatArrow !== next.threatArrow ||
       prev.suggestPremove !== next.suggestPremove ||
+      prev.syzygy !== next.syzygy ||
+      prev.timeTrouble !== next.timeTrouble ||
       prev.elo !== next.elo;
     const openingChanged =
       prev.whiteOpening !== next.whiteOpening ||
@@ -657,6 +668,107 @@
     return '-';
   }
 
+  function parseClockText(text) {
+    if (!text || typeof text !== 'string') return null;
+    const clean = text.trim();
+    const parts = clean.split(':').map((s) => Number(s.replace(/[^\d.]/g, '')));
+    if (parts.some((n) => !Number.isFinite(n))) return null;
+    if (parts.length === 2) return parts[0] * 60 + parts[1];
+    if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+    if (parts.length === 1 && parts[0] >= 0) return parts[0];
+    return null;
+  }
+
+  function readPlayerClockSeconds(orientation, playerSide) {
+    const isBottom = orientation === playerSide;
+    const sel = isLichess()
+      ? (isBottom ? '.rclock-bottom .time' : '.rclock-top .time')
+      : (isBottom ? '.clock-bottom' : '.clock-top');
+    const el = document.querySelector(sel);
+    return el ? parseClockText(el.textContent) : null;
+  }
+
+  function getAdaptiveTiming(baseDepth, clockSec) {
+    if (!settings.timeTrouble || clockSec === null) {
+      return { depth: baseDepth, maxMoveTimeMs: 0, tag: '' };
+    }
+    if (clockSec <= 15) {
+      return { depth: Math.min(baseDepth, 10), maxMoveTimeMs: 280, tag: '⚡' };
+    }
+    if (clockSec <= 35) {
+      return { depth: Math.min(baseDepth, 12), maxMoveTimeMs: 550, tag: '⚡' };
+    }
+    return { depth: baseDepth, maxMoveTimeMs: 0, tag: '' };
+  }
+
+  function scanHangingPieces(fen, playerSide) {
+    if (!settings.tacticalScan || !globalThis.Chess || !fen) return [];
+    try {
+      const c = new globalThis.Chess(fen);
+      const val = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 99 };
+      const oppSide = playerSide === 'w' ? 'b' : 'w';
+      const out = [];
+      for (const f of FILES) {
+        for (const r of RANKS) {
+          const sq = f + r;
+          const p = c.get(sq);
+          if (!p || p.type === 'k') continue;
+          const enemyColor = p.color === 'w' ? 'b' : 'w';
+          const atk = c.attackers(sq, enemyColor);
+          if (!atk.length) continue;
+          const def = c.attackers(sq, p.color);
+          let minAtkVal = 99;
+          for (const asq of atk) {
+            const ap = c.get(asq);
+            if (ap) minAtkVal = Math.min(minAtkVal, val[ap.type] || 99);
+          }
+          const isHanging = def.length === 0 || minAtkVal < (val[p.type] || 0);
+          if (isHanging) {
+            out.push({ sq, kind: p.color === playerSide ? 'danger' : 'target' });
+          }
+        }
+      }
+      return out;
+    } catch {
+      return [];
+    }
+  }
+
+  function recordGameMove(oldGrid, newGrid, movedSide, afterFen) {
+    if (!oldGrid || !newGrid || !globalThis.Chess) return;
+    const uci = detectPlayedMoveUci(oldGrid, newGrid, movedSide);
+    if (!uci) return;
+    if (gameMoves.length > 0 && gameMoves[gameMoves.length - 1].afterFen === afterFen) return;
+    gameMoves.push({ uci, afterFen });
+  }
+
+  function buildPgnText() {
+    if (!globalThis.Chess) return '';
+    try {
+      const c = new globalThis.Chess();
+      for (const m of gameMoves) {
+        c.move({ from: m.uci.slice(0, 2), to: m.uci.slice(2, 4), promotion: m.uci[4] || undefined });
+      }
+      return c.pgn() || gameMoves.map((m) => m.uci).join(' ');
+    } catch {
+      return gameMoves.map((m) => m.uci).join(' ');
+    }
+  }
+
+  function computeLiveAccuracyText() {
+    if (!gameAccuracySamples.length) return 'meilaa_ck';
+    let sum = 0;
+    let blunders = 0;
+    for (const s of gameAccuracySamples) {
+      const cp = Math.max(0, Number(s.cpLoss) || 0);
+      const acc = Math.max(5, Math.min(100, 103.1668 * Math.exp(-0.04354 * cp / 10) - 3.1669));
+      sum += acc;
+      if (s.code === 'blunder') blunders++;
+    }
+    const avg = Math.round(sum / gameAccuracySamples.length);
+    return blunders > 0 ? `Acc ${avg}% · ${blunders}??` : `Acc ${avg}%`;
+  }
+
   function getOpeningName(id) {
     const meta = (window.SF_OPENINGS_META || []).find((m) => m.id === id);
     return meta ? meta.name.replace(/\s*\(.*?\)/, '') : id;
@@ -1108,6 +1220,10 @@
           color: #67e8f9;
           font-weight: 600;
         }
+        .move-row.r-tb {
+          color: #5eead4;
+          font-weight: 600;
+        }
         .move-left {
           display: flex;
           align-items: center;
@@ -1124,6 +1240,7 @@
         .move-row.r-elo .rank-dot { background: #9333ea; }
         .move-row.r-threat .rank-dot { background: #dc2626; }
         .move-row.r-premove .rank-dot { background: #06b6d4; }
+        .move-row.r-tb .rank-dot { background: #14b8a6; }
         .move-row.r1 .rank-dot { background: #16a34a; }
         .move-row.r2 .rank-dot { background: #0284c7; }
         .move-row.r3 .rank-dot { background: #f97316; }
@@ -1148,11 +1265,27 @@
         .hud-wm {
           display: flex;
           justify-content: space-between;
+          align-items: center;
+          gap: 6px;
           margin-top: 7px;
           padding-top: 6px;
           border-top: 1px solid #2a2824;
           font-size: 10px;
           color: #6e6a62;
+        }
+        .pgn-btn {
+          background: #25231f;
+          color: #b7b1a6;
+          border: 1px solid #35322c;
+          border-radius: 3px;
+          padding: 1px 6px;
+          font-size: 9.5px;
+          font-weight: 600;
+          cursor: pointer;
+        }
+        .pgn-btn:hover {
+          color: #f3efe6;
+          border-color: #6c9e38;
         }
       </style>
       <div class="hud">
@@ -1189,7 +1322,8 @@
           </div>
           <div class="hud-wm">
             <span id="modeTag">GM Style</span>
-            <span>meilaa_ck</span>
+            <span id="accTag"></span>
+            <button class="pgn-btn" id="copyPgnBtn" title="Copy game PGN">PGN</button>
           </div>
         </div>
       </div>
@@ -1204,6 +1338,17 @@
       hudCollapsed = !hudCollapsed;
       hudBody.classList.toggle('hidden', hudCollapsed);
       collapseBtn.textContent = hudCollapsed ? '+' : '−';
+    });
+
+    const copyPgnBtn = hudShadow.getElementById('copyPgnBtn');
+    copyPgnBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const text = buildPgnText();
+      if (!text) return;
+      navigator.clipboard?.writeText(text).then(() => {
+        copyPgnBtn.textContent = 'Copied';
+        setTimeout(() => { copyPgnBtn.textContent = 'PGN'; }, 1400);
+      }).catch(() => {});
     });
 
     const hudSelect = hudShadow.getElementById('hudOpeningSelect');
@@ -1260,6 +1405,12 @@
       settings.multiPv,
       settings.depth,
       settings.suggestPremove,
+      settings.syzygy,
+      settings.tacticalScan,
+      settings.timeTrouble,
+      currentTimeModeTag,
+      currentSyzygy ? `${currentSyzygy.category}:${currentSyzygy.dtz}:${currentSyzygy.moves?.[0]?.uci || ''}` : '',
+      gameAccuracySamples.length,
       activeOpeningId,
       lastDetectedOpeningName,
       wasInBookThisGame,
@@ -1283,7 +1434,22 @@
     banner.className = 'opening-note';
     banner.title = '';
     if (activeOpeningId && activeOpeningId !== 'none') {
-      if (bookStatus === 'active' && currentBookMove) {
+      if (settings.syzygy && currentSyzygy?.moves?.length && eloVal >= 3200) {
+      const tbMove = currentSyzygy.moves[0];
+      if (tbMove?.uci && !seenUci.has(tbMove.uci)) {
+        arrows.push({
+          uci: tbMove.uci,
+          fill: '#14b8a6',
+          shaftW: 14,
+          headW: 34,
+          headLen: 28,
+          opacity: '0.95',
+        });
+        seenUci.add(tbMove.uci);
+      }
+    }
+
+    if (bookStatus === 'active' && currentBookMove) {
         banner.classList.add('active');
         if (currentBookMove.source === 'polyglot') {
           banner.title = `Polyglot .bin: ${currentBookMove.bookName}`;
@@ -1322,6 +1488,13 @@
       }
     }
 
+    if (settings.syzygy && currentSyzygy?.moves?.length) {
+      banner.className = 'opening-note active';
+      const cat = currentSyzygy.category || 'TB';
+      const dtzTxt = currentSyzygy.dtz !== null ? ` (DTZ ${Math.abs(currentSyzygy.dtz)})` : '';
+      banner.textContent = `Syzygy · ${cat.toUpperCase()}${dtzTxt}`;
+    }
+
     const trapTipEl = hudShadow.getElementById('trapTip');
     if (currentTrapTip) {
       trapTipEl.textContent = currentTrapTip;
@@ -1349,7 +1522,9 @@
     const isWaitingTurn = lastTurn !== currentPlayerSide;
     const premoveActive = isWaitingTurn && settings.suggestPremove && Boolean(currentPremove?.uci);
     const topDepth = premoveActive ? (currentPremove.depth || settings.depth) : (currentLines[0]?.depth || settings.depth);
-    hudShadow.getElementById('depthTag').textContent = `d${topDepth}`;
+    hudShadow.getElementById('depthTag').textContent = `d${topDepth}${currentTimeModeTag}`;
+    const accEl = hudShadow.getElementById('accTag');
+    if (accEl) accEl.textContent = computeLiveAccuracyText();
     const sideText = currentPlayerSide === 'w' ? 'White' : 'Black';
     hudShadow.getElementById('turnLine').textContent = `${sideText} · ${isWaitingTurn ? 'Waiting' : 'Your turn'}`;
     hudShadow.getElementById('stateLabel').textContent = engineStateText;
@@ -1452,6 +1627,21 @@
           </div>
         `);
       }
+    }
+
+    if (!isWaitingTurn && settings.syzygy && currentSyzygy?.moves?.length) {
+      const tbMove = currentSyzygy.moves[0];
+      const tbLabel = tbMove.san || `${tbMove.uci.slice(0, 2)}–${tbMove.uci.slice(2, 4)}`;
+      const tbEval = tbMove.category === 'win' ? 'Win' : tbMove.category === 'loss' ? 'Loss' : 'Draw';
+      rows.push(`
+        <div class="move-row r-tb">
+          <div class="move-left">
+            <span class="rank-dot"></span>
+            <span class="move-uci">${tbLabel}</span>
+          </div>
+          <span class="move-eval">TB · ${tbEval}</span>
+        </div>
+      `);
     }
 
     if (premoveActive) {
@@ -1801,6 +1991,21 @@
     badgeGroup.appendChild(txt);
   }
 
+  function renderHangingMarkers(group, orientation) {
+    if (!settings.tacticalScan || !currentHangingSquares.length) return;
+    for (const item of currentHangingSquares) {
+      const c = squareToCenter(item.sq, orientation);
+      const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      dot.setAttribute('cx', String(c.x - 34));
+      dot.setAttribute('cy', String(c.y - 34));
+      dot.setAttribute('r', '8.5');
+      dot.setAttribute('fill', item.kind === 'danger' ? '#ef4444' : '#22c55e');
+      dot.setAttribute('stroke', '#0f0e0c');
+      dot.setAttribute('stroke-width', '2');
+      group.appendChild(dot);
+    }
+  }
+
   function renderArrows(lines, orientation) {
     if (!boardRef) return;
     const svg = ensureOverlay(boardRef);
@@ -1811,6 +2016,8 @@
       settings.threatArrow,
       settings.moveClassify,
       settings.suggestPremove,
+      settings.syzygy,
+      settings.tacticalScan,
       settings.arrowEffect || 'smooth',
       lastTurn === currentPlayerSide,
       eloVal,
@@ -1818,6 +2025,8 @@
       settings.multiPv,
       bookStatus,
       currentBookMove?.uci || '',
+      currentSyzygy?.moves?.[0]?.uci || '',
+      currentHangingSquares.map((h) => `${h.sq}:${h.kind}`).join(','),
       currentSfLine?.uci || '',
       currentThreatUci,
       currentPremoves.map((p) => `${p.uci}:${p.confidencePct}`).join(','),
@@ -1840,6 +2049,8 @@
       renderClassificationBadge(svg, orientation);
       return;
     }
+
+    renderHangingMarkers(group, orientation);
 
     const styles = [
       { fill: '#16a34a', shaftW: 14, headW: 34, headLen: 28, opacity: '0.95' },
@@ -1932,6 +2143,21 @@
 
       renderClassificationBadge(svg, orientation);
       return;
+    }
+
+    if (settings.syzygy && currentSyzygy?.moves?.length && eloVal >= 3200) {
+      const tbMove = currentSyzygy.moves[0];
+      if (tbMove?.uci && !seenUci.has(tbMove.uci)) {
+        arrows.push({
+          uci: tbMove.uci,
+          fill: '#14b8a6',
+          shaftW: 14,
+          headW: 34,
+          headLen: 28,
+          opacity: '0.95',
+        });
+        seenUci.add(tbMove.uci);
+      }
     }
 
     if (bookStatus === 'active' && currentBookMove) {
@@ -2080,8 +2306,20 @@
       lastClassifiedMove = null;
       prevPlayerSnapshot = null;
       currentThreatUci = '';
+      currentSyzygy = null;
       lastActiveBookLabel = '';
+      gameMoves = [];
+      gameAccuracySamples = [];
+      ratedFensSet = new Set();
+    } else if (previousGrid && previousPlacement && placement !== previousPlacement) {
+      const castlingNow = bridgeParts?.[2] || computeCastling(grid);
+      const afterFenNow = `${placement} ${turn} ${castlingNow} ${lastEpSquare} 0 1`;
+      recordGameMove(previousGrid, grid, previousTurn, afterFenNow);
     }
+
+    const scanCastling = bridgeParts?.[2] || computeCastling(grid);
+    const scanFen = `${placement} ${turn} ${scanCastling} ${lastEpSquare} 0 1`;
+    currentHangingSquares = settings.enabled ? scanHangingPieces(scanFen, playerSide) : [];
 
     if (!settings.enabled) {
       currentLines = [];
@@ -2198,6 +2436,8 @@
 
     const castling = bridgeParts?.[2] || computeCastling(grid);
     const fen = `${placement} ${turn} ${castling} ${lastEpSquare} 0 1`;
+    const adaptive = getAdaptiveTiming(settings.depth, readPlayerClockSeconds(orientation, playerSide));
+    currentTimeModeTag = adaptive.tag;
 
     const activeOpeningId = playerSide === 'w' ? settings.whiteOpening : settings.blackOpening;
     const fenChanged = !lastSentFen || lastSentFen.split(' ')[0] !== placement;
@@ -2210,6 +2450,7 @@
       if (fenChanged) {
         currentLines = [];
         currentSfLine = null;
+        currentSyzygy = null;
         polyglotBookResult = null;
         cloudBookResult = null;
         currentThreatUci = '';
@@ -2235,7 +2476,8 @@
         fen,
         reqId,
         multiPv: settings.multiPv,
-        depth: settings.depth,
+        depth: adaptive.depth,
+        maxMoveTimeMs: adaptive.maxMoveTimeMs,
         style: settings.style,
         turbo: settings.turbo,
         threatArrow: settings.threatArrow,
@@ -2259,7 +2501,8 @@
           fen,
           reqId,
           multiPv: settings.multiPv,
-          depth: settings.depth,
+          depth: adaptive.depth,
+          maxMoveTimeMs: adaptive.maxMoveTimeMs,
           style: settings.style,
           turbo: settings.turbo,
           threatArrow: settings.threatArrow,
@@ -2351,10 +2594,23 @@
     }
     if (msg.type === 'MOVE_CLASSIFIED') {
       lastClassifiedMove = msg;
+      if (msg.afterFen && !ratedFensSet.has(msg.afterFen)) {
+        ratedFensSet.add(msg.afterFen);
+        gameAccuracySamples.push({ cpLoss: msg.cpLoss || 0, code: msg.code || 'good' });
+      }
       if (msg.afterFen && msg.afterFen !== lastPlayedAudioFen) {
         lastPlayedAudioFen = msg.afterFen;
         playCueSound(msg.code);
       }
+      if (boardRef) {
+        lastArrowRenderKey = '';
+        lastHudRenderKey = '';
+        renderArrows(currentLines, getOrientation(boardRef));
+      }
+      return;
+    }
+    if (msg.type === 'SYZYGY_RESULT' && msg.fen === lastSentFen && (!msg.reqId || msg.reqId === currentReqId)) {
+      currentSyzygy = msg;
       if (boardRef) {
         lastArrowRenderKey = '';
         lastHudRenderKey = '';

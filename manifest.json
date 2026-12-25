@@ -16,7 +16,8 @@
     "unlimitedStorage"
   ],
   "host_permissions": [
-    "https://explorer.lichess.ovh/*"
+    "https://explorer.lichess.ovh/*",
+    "https://tablebase.lichess.ovh/*"
   ],
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"

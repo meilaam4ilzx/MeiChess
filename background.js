@@ -64,6 +64,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       fen: msg.fen,
       reqId: msg.reqId || 0,
       premove: Boolean(msg.premove),
+      maxMoveTimeMs: Number(msg.maxMoveTimeMs) || 0,
       multiPv: msg.multiPv,
       depth: msg.depth,
       style: msg.style || 'gm',
@@ -138,7 +139,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     msg.type === 'THREAT_UPDATE' ||
     msg.type === 'MOVE_CLASSIFIED' ||
     msg.type === 'SF_BEST_UPDATE' ||
-    msg.type === 'PREMOVE_UPDATE'
+    msg.type === 'PREMOVE_UPDATE' ||
+    msg.type === 'SYZYGY_RESULT'
   )) {
     resolveTabId().then((tabId) => {
       if (tabId !== null) {
